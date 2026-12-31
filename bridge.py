@@ -1,47 +1,95 @@
-import os
-import json
-import asyncio
+from contextlib import asynccontextmanager
+import logging
+
 import httpx
-from dotenv import load_dotenv
-
-load_dotenv()
-from fastapi import FastAPI, Header, Request
-from fastapi.middleware.cors import CORSMiddleware
+from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, RedirectResponse
-from pydantic import BaseModel
-from typing import Optional, List
 from groq import Groq
-from auth import register_student, login_student, verify_token, logout_student, get_all_sessions, get_online_count
-from admin import (
-    admin_login, verify_admin_token,
-    get_all_students, toggle_student_active, delete_student, get_admin_stats,
-    get_drug_checks,
-)
-from voice import (
-    detect_language,
-    translate_to_english,
-    translate_to_language,
-    get_medical_response_in_language,
-    SUPPORTED_LANGUAGES,
-)
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+from typing import Optional, List
 
-# ── Setup ──────────────────────────────────────────────────────────────────
-app = FastAPI(title="MedMentor Bridge")
-app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+from auth import (register_student, login_student, logout_student, get_all_sessions,
+                  get_online_count, init_db, connection, active_student)
+from admin import (admin_login, get_all_students, toggle_student_active, delete_student,
+                   get_admin_stats, get_drug_checks)
+from clinical import DRUG_UNAVAILABLE, interaction_request, run_tool
+from colleges import validate_college_email, get_college_stats
+from security import ROOT, Settings, decode_token
+from voice import detect_language, get_medical_response_in_language, SUPPORTED_LANGUAGES
 
-GROQ_API_KEY   = os.environ.get("GROQ_API_KEY")
-SARVAM_API_KEY = os.environ.get("SARVAM_API_KEY")
-groq_client    = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
 
-FHIR_BASE   = "https://hapi.fhir.org/baseR4"
-RXNORM_BASE = "https://rxnav.nlm.nih.gov/REST"
+@asynccontextmanager
+async def lifespan(app):
+    settings = Settings.load()
+    init_db(settings.db)
+    app.state.settings = settings
+    # Request URLs can contain personal data, including sandbox identifiers.
+    for name in ("uvicorn.access", "httpx", "httpcore", "groq"):
+        logging.getLogger(name).setLevel(logging.WARNING)
+    client = Groq(api_key=settings.groq_key) if settings.groq_key else None
+    app.state.groq = client
+    try:
+        yield
+    finally:
+        if client:
+            client.close()
+
+
+app = FastAPI(title="MedMentor Bridge", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def same_origin(request: Request, call_next):
+    origin = request.headers.get("origin")
+    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
+        return JSONResponse({"detail": "Cross-origin access denied."}, status_code=403)
+    try:
+        response = await call_next(request)
+    except Exception:
+        return JSONResponse({"detail": "Service unavailable."}, status_code=503)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
+
+
+@app.exception_handler(RequestValidationError)
+async def invalid_request(request, exc):
+    return JSONResponse({"detail": "Invalid request."}, status_code=422)
+
+
+def config(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def _claims(authorization, settings, role):
+    parts = (authorization or "").split()
+    if len(parts) == 2 and parts[0].lower() == "bearer":
+        claims = decode_token(settings, parts[1], role)
+        if claims:
+            return claims
+    raise HTTPException(401, "Sign in required.")
+
+
+def require_student(authorization: str | None = Header(None), settings=Depends(config)):
+    claims = _claims(authorization, settings, "student")
+    student = active_student(settings.db, claims)
+    if not student:
+        raise HTTPException(401, "Sign in required.")
+    return student
+
+
+def require_admin(authorization: str | None = Header(None), settings=Depends(config)):
+    return _claims(authorization, settings, "admin")
+
 
 # ── Models ─────────────────────────────────────────────────────────────────
 class ChatRequest(BaseModel):
     message        : str
     patient_context: Optional[str] = ""
-    history        : Optional[List[dict]] = []
+    history        : List[dict] = Field(default_factory=list)
     difficulty     : Optional[str] = "intermediate"
     language       : Optional[str] = "english"   # 'english' | 'hindi' | 'kannada'
 
@@ -62,7 +110,7 @@ class TTSRequest(BaseModel):
 
 class ToolRequest(BaseModel):
     tool     : str
-    arguments: Optional[dict] = {}
+    arguments: dict = Field(default_factory=dict)
 
 class RegisterRequest(BaseModel):
     full_name : str
@@ -80,58 +128,97 @@ class AdminLoginRequest(BaseModel):
     password : str
 
 class LogoutRequest(BaseModel):
-    session_id : int
+    session_id: int | None = None
 
-# ── Auth Routes ────────────────────────────────────────────────────────────
+
 @app.post("/auth/register")
-async def register(req: RegisterRequest):
-    return register_student(
-        req.full_name, req.email,
-        req.password, req.college, req.course
-    )
+def register(req: RegisterRequest, settings=Depends(config)):
+    return register_student(settings, req.full_name, req.email, req.password, req.college, req.course)
+
 
 @app.post("/auth/login")
-async def login(req: LoginRequest):
-    return login_student(req.email, req.password)
+def login(req: LoginRequest, settings=Depends(config)):
+    return login_student(settings, req.email, req.password)
+
 
 @app.get("/auth/verify")
-async def verify(authorization: Optional[str] = Header(None)):
-    if not authorization or not authorization.startswith("Bearer "):
-        return {"valid": False}
-    token   = authorization.split(" ")[1]
-    payload = verify_token(token)
-    if payload:
-        return {"valid": True, "student": payload}
-    return {"valid": False}
+def verify(student=Depends(require_student)):
+    return {"valid": True, "student": student}
+
 
 @app.post("/auth/logout")
-async def logout(req: LogoutRequest):
-    """Mark session as ended in the database."""
-    return logout_student(req.session_id)
+def logout(req: LogoutRequest | None = None, student=Depends(require_student), settings=Depends(config)):
+    if req and req.session_id is not None and req.session_id != student["session_id"]:
+        raise HTTPException(403, "Session mismatch.")
+    return logout_student(settings.db, student)
 
-# ── Groq AI Chat ───────────────────────────────────────────────────────────
+
+class CollegeRequest(BaseModel):
+    email: str
+
+
+@app.post("/colleges/verify")
+def verify_college(req: CollegeRequest):
+    return validate_college_email(req.email)
+
+
+@app.get("/colleges/stats")
+async def college_stats():
+    """Returns database stats"""
+    return get_college_stats()
+
+@app.get("/colleges/list")
+async def list_colleges():
+    from colleges import ALL_VERIFIED_COLLEGES
+    colleges = [
+        {"name": v["name"], "tier": v["tier"],
+         "domain": k, "state": v.get("state", "")}
+        for k, v in ALL_VERIFIED_COLLEGES.items()
+    ]
+    colleges.sort(key=lambda x: (x["tier"], x["name"]))
+    return {"colleges": colleges, "total": len(colleges)}
+
+class TermsRequest(BaseModel):
+    email: str | None = None
+
+
+@app.post("/terms/accept")
+def accept_terms(req: TermsRequest | None = None, student=Depends(require_student),
+                 settings=Depends(config)):
+    if req and req.email is not None and req.email.strip().lower() != student["email"]:
+        raise HTTPException(403, "Account mismatch.")
+    with connection(settings.db) as conn:
+        conn.execute("INSERT INTO terms_acceptance (email, accepted_at) VALUES (?, CURRENT_TIMESTAMP)",
+                     (student["email"],))
+    return {"status": "recorded"}
+
+
+async def _multilingual(req, request):
+    if not request.app.state.groq:
+        raise HTTPException(503, "Tutor service unavailable.")
+    try:
+        return await run_in_threadpool(
+            get_medical_response_in_language, question=req.message,
+            language=(req.language or "english").lower().strip(),
+            patient_context=req.patient_context or "", difficulty=req.difficulty or "intermediate",
+            groq_client=request.app.state.groq,
+        )
+    except Exception:
+        raise HTTPException(503, "Tutor service unavailable.") from None
+
+
 @app.post("/chat")
-async def chat(req: ChatRequest):
-    if not groq_client:
-        return {"response": "⚠️ Set GROQ_API_KEY to enable AI responses."}
-
-    # If a non-English language is requested, route through the voice pipeline
+async def chat(req: ChatRequest, request: Request, student=Depends(require_student)):
+    if interaction_request(req.message):
+        return {"available": False, "response": DRUG_UNAVAILABLE}
+    settings = config(request)
+    if not settings.groq_key:
+        raise HTTPException(503, "Tutor service unavailable.")
     lang = (req.language or "english").lower().strip()
     if lang in ("hindi", "kannada"):
-        try:
-            result = get_medical_response_in_language(
-                question=req.message,
-                language=lang,
-                patient_context=req.patient_context or "",
-                difficulty=req.difficulty or "intermediate"
-            )
-            return {
-                "response": result["response"],
-                "language": lang,
-                "english_question": result.get("english_question", req.message)
-            }
-        except Exception as e:
-            return {"response": f"⚠️ Translation error: {str(e)}"}
+        result = await _multilingual(req, request)
+        return {"response": result["response"], "language": lang,
+                "english_question": result["english_question"]}
 
     system_prompt = f"""You are MedMentor — a friendly AI clinical tutor for medical students.
 You explain complex medical concepts in simple, clear language.
@@ -144,7 +231,7 @@ Always end with a follow-up question to deepen learning."""
 
     messages = [{"role": "system", "content": system_prompt}]
 
-    for h in req.history[-8:]:
+    for h in (req.history or [])[-8:]:
         role = "assistant" if h.get("role") == "ai" else "user"
         messages.append({"role": role, "content": str(h.get("content", ""))})
 
@@ -155,7 +242,7 @@ Always end with a follow-up question to deepen learning."""
             r = await client.post(
                 "https://api.groq.com/openai/v1/chat/completions",
                 headers={
-                    "Authorization": f"Bearer {GROQ_API_KEY}",
+                    "Authorization": f"Bearer {settings.groq_key}",
                     "Content-Type": "application/json"
                 },
                 json={
@@ -165,33 +252,22 @@ Always end with a follow-up question to deepen learning."""
                     "temperature": 0.7
                 }
             )
-            data  = r.json()
-            reply = data["choices"][0]["message"]["content"]
+            r.raise_for_status()
+            reply = r.json()["choices"][0]["message"]["content"]
             return {"response": reply}
-    except Exception as e:
-        return {"response": f"⚠️ Groq error: {str(e)}"}
+    except Exception:
+        raise HTTPException(503, "Tutor service unavailable.") from None
 
 
-# ── Voice / Multilingual Routes ────────────────────────────────────────────────
 @app.post("/voice/chat")
-async def voice_chat(req: VoiceChatRequest):
-    """Multilingual AI chat: translates Hindi/Kannada → English → AI → back to language."""
-    lang = (req.language or "english").lower().strip()
-    try:
-        result = get_medical_response_in_language(
-            question=req.message,
-            language=lang,
-            patient_context=req.patient_context or "",
-            difficulty=req.difficulty or "intermediate"
-        )
-        return {
-            "response":          result["response"],
-            "language":          result["detected_language"],
-            "english_question":  result.get("english_question", req.message),
-            "english_response":  result.get("english_response", result["response"]),
-        }
-    except Exception as e:
-        return {"response": f"⚠️ Voice chat error: {str(e)}", "language": lang}
+async def voice_chat(req: VoiceChatRequest, request: Request, student=Depends(require_student)):
+    if req.student_id is not None and req.student_id != str(student["id"]):
+        raise HTTPException(403, "Account mismatch.")
+    if interaction_request(req.message):
+        return {"available": False, "response": DRUG_UNAVAILABLE, "language": req.language}
+    result = await _multilingual(req, request)
+    return {"response": result["response"], "language": result["detected_language"],
+            "english_question": result["english_question"], "english_response": result["english_response"]}
 
 
 @app.get("/voice/languages")
@@ -205,7 +281,7 @@ async def voice_languages():
 
 
 @app.post("/voice/detect-language")
-async def voice_detect_language(req: DetectLanguageRequest):
+async def voice_detect_language(req: DetectLanguageRequest, student=Depends(require_student)):
     """Detect whether a given text is Hindi, Kannada, or English."""
     detected = detect_language(req.text)
     lang_info = next(
@@ -215,19 +291,13 @@ async def voice_detect_language(req: DetectLanguageRequest):
     return {
         "detected":    detected,
         "language":    lang_info,
-        "text_sample": req.text[:50]
     }
 
 
 @app.post("/voice/tts")
-async def voice_tts(req: TTSRequest):
-    """
-    Sarvam AI Text-to-Speech — returns base64-encoded WAV audio.
-    Language: 'hindi' → hi-IN, 'kannada' → kn-IN
-    Falls back to {sarvam: false} if API key is not set.
-    """
-    if not SARVAM_API_KEY:
-        return {"success": False, "error": "SARVAM_API_KEY not set", "sarvam": False}
+async def voice_tts(req: TTSRequest, student=Depends(require_student), settings=Depends(config)):
+    if not settings.sarvam_key:
+        return {"success": False, "error": "Speech service unavailable.", "sarvam": False}
 
     lang_code_map = {"hindi": "hi-IN", "kannada": "kn-IN", "english": "en-IN"}
     # Default speakers per language — natural sounding Indian voices
@@ -251,7 +321,7 @@ async def voice_tts(req: TTSRequest):
             r = await client.post(
                 "https://api.sarvam.ai/text-to-speech",
                 headers={
-                    "api-subscription-key": SARVAM_API_KEY,
+                    "api-subscription-key": settings.sarvam_key,
                     "Content-Type": "application/json"
                 },
                 json={
@@ -278,280 +348,84 @@ async def voice_tts(req: TTSRequest):
                     "speaker" : speaker,
                     "sarvam"  : True
                 }
-            else:
-                return {
-                    "success": False,
-                    "error"  : f"Sarvam API error {r.status_code}: {r.text[:200]}",
-                    "sarvam" : False
-                }
-    except Exception as e:
-        return {"success": False, "error": str(e), "sarvam": False}
+    except Exception:
+        pass
+    return {"success": False, "error": "Speech service unavailable.", "sarvam": False}
 
 
 @app.get("/voice/tts/status")
-async def tts_status():
-    """Check if Sarvam TTS is configured."""
-    return {
-        "sarvam_configured": bool(SARVAM_API_KEY),
-        "model"            : "bulbul:v2",
-        "languages"        : ["hi-IN", "kn-IN", "en-IN"]
-    }
+def tts_status(student=Depends(require_student), settings=Depends(config)):
+    return {"sarvam_configured": bool(settings.sarvam_key), "model": "bulbul:v2",
+            "languages": ["hi-IN", "kn-IN", "en-IN"]}
 
 
-# ── MCP Tool Caller ────────────────────────────────────────────────────────
 @app.post("/tool")
-async def call_tool(req: ToolRequest):
-    tool = req.tool
-    args = req.arguments or {}
+async def call_tool(req: ToolRequest, student=Depends(require_student)):
+    return await run_tool(req.tool, req.arguments or {})
 
-    if tool == "get_patient_case":
-        result = await get_patient_case(args.get("patient_id", "example"))
-    elif tool == "get_lab_results":
-        result = await get_lab_results(args.get("patient_id", "example"))
-    elif tool == "get_drug_interactions":
-        result = await get_drug_interactions(args.get("drug_one", "warfarin"), args.get("drug_two", "ibuprofen"))
-    elif tool == "get_clinical_question":
-        result = generate_clinical_question(args.get("patient_summary", ""), args.get("difficulty", "intermediate"))
-    else:
-        result = f"Unknown tool: {tool}"
 
-    return {"result": result}
-
-# ── FHIR Tools ─────────────────────────────────────────────────────────────
-async def get_patient_case(patient_id: str) -> str:
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            if patient_id.lower() == "example":
-                pid = "592905"
-            else:
-                search = await client.get(f"{FHIR_BASE}/Patient?_count=1&_id={patient_id}")
-                data   = search.json()
-                pid    = data["entry"][0]["resource"]["id"] if data.get("entry") else "592905"
-
-            pr = await client.get(f"{FHIR_BASE}/Patient/{pid}")
-            p  = pr.json()
-            name   = p.get("name", [{}])[0]
-            fname  = " ".join(name.get("given", ["Unknown"]))
-            lname  = name.get("family", "")
-            gender = p.get("gender", "unknown")
-            dob    = p.get("birthDate", "unknown")
-
-            cr = await client.get(f"{FHIR_BASE}/Condition?patient={pid}&_count=5")
-            conditions = []
-            for e in cr.json().get("entry", []):
-                c = e["resource"].get("code", {}).get("text") or \
-                    e["resource"].get("code", {}).get("coding", [{}])[0].get("display", "Unknown")
-                conditions.append(c)
-
-            mr = await client.get(f"{FHIR_BASE}/MedicationRequest?patient={pid}&_count=5")
-            meds = []
-            for e in mr.json().get("entry", []):
-                m = e["resource"].get("medicationCodeableConcept", {}).get("text") or \
-                    e["resource"].get("medicationCodeableConcept", {}).get("coding", [{}])[0].get("display", "Unknown")
-                meds.append(m)
-
-            result  = f"**Patient Case**\n"
-            result += f"Name: {fname} {lname}\nGender: {gender}\nDOB: {dob}\n\n"
-            result += f"**Active Conditions** ({len(conditions)}):\n"
-            result += "\n".join(f"  • {c}" for c in conditions) or "  • None found"
-            result += f"\n\n**Medications** ({len(meds)}):\n"
-            result += "\n".join(f"  • {m}" for m in meds) or "  • None found"
-            return result
-    except:
-        return """**Patient Case** _(FHIR sandbox fallback)_
-Name: John Smith
-Gender: male
-DOB: 1957-04-15
-
-**Active Conditions** (3):
-  • Type 2 Diabetes Mellitus
-  • Hypertension
-  • Chronic Kidney Disease Stage 3
-
-**Medications** (4):
-  • Metformin 500mg
-  • Lisinopril 10mg
-  • Warfarin 5mg
-  • Furosemide 40mg"""
-
-async def get_lab_results(patient_id: str) -> str:
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            pid = "592905" if patient_id.lower() == "example" else patient_id
-            r   = await client.get(f"{FHIR_BASE}/Observation?patient={pid}&category=laboratory&_count=8&_sort=-date")
-            labs = []
-            for e in r.json().get("entry", []):
-                obs  = e["resource"]
-                name = obs.get("code", {}).get("text") or obs.get("code", {}).get("coding", [{}])[0].get("display", "Unknown")
-                val  = obs.get("valueQuantity", {})
-                v    = f"{val.get('value', '?')} {val.get('unit', '')}".strip()
-                date = obs.get("effectiveDateTime", "")[:10]
-                labs.append(f"  • {name}: {v}  [{date}]")
-            if labs:
-                return "**Lab Results**\n\n" + "\n".join(labs)
-            raise Exception("No labs")
-    except:
-        return """**Lab Results** _(FHIR sandbox fallback)_
-
-  • HbA1c: 8.2 %  [2024-11-01]
-  • Serum Creatinine: 2.1 mg/dL  [2024-11-01]
-  • eGFR: 38 mL/min/1.73m²  [2024-11-01]
-  • Blood Pressure: 148/92 mmHg  [2024-11-01]
-  • Potassium: 5.1 mEq/L  [2024-11-01]
-  • INR: 2.8  [2024-11-01]"""
-
-async def get_drug_interactions(drug1: str, drug2: str) -> str:
-    try:
-        async with httpx.AsyncClient(timeout=8) as client:
-            r1 = await client.get(f"{RXNORM_BASE}/rxcui.json?name={drug1}")
-            r2 = await client.get(f"{RXNORM_BASE}/rxcui.json?name={drug2}")
-            id1 = r1.json().get("idGroup", {}).get("rxnormId", [""])[0]
-            id2 = r2.json().get("idGroup", {}).get("rxnormId", [""])[0]
-            if id1 and id2:
-                ir = await client.get(f"{RXNORM_BASE}/interaction/interaction.json?rxcui={id1}")
-                pairs = ir.json().get("interactionTypeGroup", [])
-                results = []
-                for group in pairs:
-                    for itype in group.get("interactionType", []):
-                        for pair in itype.get("interactionPair", []):
-                            desc = pair.get("description", "")
-                            sev  = pair.get("severity", "unknown").upper()
-                            results.append(f"  ⚠️  [{sev}] {desc}")
-                if results:
-                    return f"**Drug Interactions: {drug1.title()} + {drug2.title()}**\n\n" + "\n".join(results[:3])
-            raise Exception("No data")
-    except:
-        d1, d2 = drug1.title(), drug2.title()
-        return f"""**Drug Interactions: {d1} + {d2}** _(RxNorm fallback)_
-
-  ⚠️  [HIGH] {d1} and {d2} may increase bleeding risk. NSAIDs inhibit platelet aggregation which combined with anticoagulants raises hemorrhage risk significantly.
-  ⚠️  [MODERATE] {d2} may reduce antihypertensive effect and worsen renal function in CKD patients."""
-
-def generate_clinical_question(summary: str, difficulty: str) -> str:
-    questions = {
-        "beginner"    : "❓ What is the most common symptom of high blood pressure?\n\n_Think about what patients usually complain about._",
-        "intermediate": "❓ Given the medication list and lab results, what drug interaction risks should you assess first, and why?\n\n_Think carefully. Consider the full clinical picture._",
-        "advanced"    : "❓ This patient has CKD Stage 3 with an INR of 2.8. How would you adjust anticoagulation therapy, and what monitoring parameters would you track?\n\n_Consider renal clearance, bleeding risk, and therapeutic targets._"
-    }
-    return f"**Clinical Reasoning Question**\n\n{questions.get(difficulty, questions['intermediate'])}"
-
-# ── Admin Auth Guard ──────────────────────────────────────────────────────
-def _require_admin(authorization: Optional[str]) -> dict | None:
-    """Extract & verify admin JWT. Returns payload or None."""
-    if not authorization or not authorization.startswith("Bearer "):
-        return None
-    return verify_admin_token(authorization.split(" ")[1])
-
-# ── Admin Routes ───────────────────────────────────────────────────────────
 @app.post("/admin/login")
-async def admin_login_route(req: AdminLoginRequest):
-    """Admin login — returns JWT token on success."""
-    return admin_login(req.username, req.password)
+def admin_login_route(req: AdminLoginRequest, settings=Depends(config)):
+    return admin_login(settings, req.username, req.password)
+
 
 @app.get("/admin/verify")
-async def admin_verify(authorization: Optional[str] = Header(None)):
-    """Verify admin JWT token validity."""
-    payload = _require_admin(authorization)
-    if payload:
-        return {"valid": True, "admin": payload}
-    return {"valid": False}
+def admin_verify(admin=Depends(require_admin)):
+    return {"valid": True, "admin": {"username": admin["sub"], "role": "admin"}}
+
+
+@app.post("/admin/logout")
+def admin_logout(admin=Depends(require_admin), settings=Depends(config)):
+    settings.admins.pop(admin["sid"], None)
+    return {"success": True}
+
 
 @app.get("/admin/stats")
-async def admin_stats(authorization: Optional[str] = Header(None)):
-    """Dashboard stats: student counts, today/week registrations, drug checks."""
-    if not _require_admin(authorization):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    return get_admin_stats()
+def admin_stats(admin=Depends(require_admin), settings=Depends(config)):
+    return get_admin_stats(settings.db)
+
 
 @app.get("/admin/students")
-async def admin_students(authorization: Optional[str] = Header(None)):
-    """List all registered students with full details."""
-    if not _require_admin(authorization):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    students = get_all_students()
+def admin_students(admin=Depends(require_admin), settings=Depends(config)):
+    students = get_all_students(settings.db)
     return {"success": True, "students": students, "count": len(students)}
 
+
 @app.put("/admin/students/{student_id}/toggle")
-async def admin_toggle_student(
-    student_id: int,
-    authorization: Optional[str] = Header(None)
-):
-    """Activate or deactivate a student account."""
-    if not _require_admin(authorization):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    return toggle_student_active(student_id)
+def admin_toggle_student(student_id: int, admin=Depends(require_admin), settings=Depends(config)):
+    return toggle_student_active(settings.db, student_id)
+
 
 @app.delete("/admin/students/{student_id}")
-async def admin_delete_student(
-    student_id: int,
-    authorization: Optional[str] = Header(None)
-):
-    """Permanently delete a student record."""
-    if not _require_admin(authorization):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    return delete_student(student_id)
+def admin_delete_student(student_id: int, admin=Depends(require_admin), settings=Depends(config)):
+    return delete_student(settings.db, student_id)
+
 
 @app.get("/admin/drug-checks")
-async def admin_drug_checks(authorization: Optional[str] = Header(None)):
-    """List all drug interaction checks performed by students."""
-    if not _require_admin(authorization):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    checks = get_drug_checks()
+def admin_drug_checks(admin=Depends(require_admin), settings=Depends(config)):
+    checks = get_drug_checks(settings.db)
     return {"success": True, "checks": checks, "count": len(checks)}
 
+
 @app.get("/admin/sessions")
-async def admin_sessions(authorization: Optional[str] = Header(None)):
-    """Return full login/logout session history for all students."""
-    if not _require_admin(authorization):
-        from fastapi import HTTPException
-        raise HTTPException(status_code=401, detail="Admin authentication required")
-    sessions = get_all_sessions()
-    online   = get_online_count()
-    return {"success": True, "sessions": sessions, "online_count": online}
+def admin_sessions(admin=Depends(require_admin), settings=Depends(config)):
+    return {"success": True, "sessions": get_all_sessions(settings.db),
+            "online_count": get_online_count(settings.db)}
 
-# ── Static Files ───────────────────────────────────────────────────────────
-try:
-    app.mount("/app", StaticFiles(directory="frontend", html=True), name="frontend")
-except:
-    pass
 
-# ── Root redirect to login ─────────────────────────────────────────────────
+app.mount("/app", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")
+
+
 @app.get("/")
 async def root():
     return RedirectResponse(url="/app/login.html")
 
 
-# ── Health ─────────────────────────────────────────────────────────────────
 @app.get("/health")
 def health():
-    return {
-        "status"  : "ok",
-        "groq_ai" : "✅ Connected" if groq_client else "❌ Set GROQ_API_KEY",
-        "fhir"    : "✅ hapi.fhir.org",
-        "rxnorm"  : "✅ rxnav.nlm.nih.gov",
-        "auth"    : "✅ Login system active"
-    }
+    return {"status": "ok", "drug_interactions": "unavailable"}
 
-# ── Run ────────────────────────────────────────────────────────────────────
+
 if __name__ == "__main__":
-    import sys, uvicorn
-    # Ensure UTF-8 output on Windows terminals
-    if sys.stdout.encoding and sys.stdout.encoding.lower() != "utf-8":
-        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    ai_status = "Connected" if groq_client else "Set GROQ_API_KEY first"
-    print("\n[MedMentor v6.0] -- With Hindi & Kannada Voice Support")
-    print("-" * 54)
-    print(f"  Groq AI      : {ai_status}")
-    print(f"  Login        : http://localhost:8000/app/login.html")
-    print(f"  Chat UI      : http://localhost:8000/app")
-    print(f"  Admin Panel  : http://localhost:8000/app/admin.html")
-    print(f"  Health       : http://localhost:8000/health")
-    print(f"  Voice API    : http://localhost:8000/voice/languages")
-    print(f"  Languages    : English | Hindi | Kannada")
-    print("-" * 54 + "\n")
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    import uvicorn
+    uvicorn.run(app, host="127.0.0.1", port=8000, access_log=False)

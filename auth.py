@@ -1,40 +1,22 @@
-"""
-MedMentor Authentication System
-================================
-Handles student registration and login.
-Only medical college emails allowed (.ac.in / .edu)
-"""
-
+"""SQLite-backed student accounts. Database initialization is explicit."""
+from contextlib import contextmanager
 import sqlite3
+
 import bcrypt
-import jwt
-import os
-import re
-from datetime import datetime, timedelta
-from pathlib import Path
+from colleges import validate_college_email
+from security import issue_token
 
-# ── Config ────────────────────────────────────────────────────────────────────
-SECRET_KEY = os.environ.get("JWT_SECRET", "medmentor_super_secret_key_2026!!")
-DB_PATH    = "medmentor.db"
-TOKEN_EXPIRY_HOURS = 24
 
-# ── Allowed Medical College Email Domains ─────────────────────────────────────
-ALLOWED_DOMAINS = [
-    # Indian medical colleges
-    ".ac.in",
-    ".edu.in",
-    # International
-    ".edu",
-    # Specific top medical colleges
-    "aiims.edu",
-    "manipal.edu",
-    "jipmer.edu.in",
-    "kmc.edu.in",
-    "mahe.edu",
-    "amrita.edu",
-    "srmc.ac.in",
-    "kgmu.org",
-]
+@contextmanager
+def connection(db):
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    try:
+        with conn:
+            yield conn
+    finally:
+        conn.close()
+
 
 # ── Allowed Courses ───────────────────────────────────────────────────────────
 ALLOWED_COURSES = [
@@ -56,70 +38,60 @@ ALLOWED_COURSES = [
     "Other Medical Course"
 ]
 
-# ── Database Setup ────────────────────────────────────────────────────────────
-def init_db():
-    """Create database and tables if they don't exist."""
-    conn = sqlite3.connect(DB_PATH)
-    cursor = conn.cursor()
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS students (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            full_name   TEXT    NOT NULL,
-            email       TEXT    UNIQUE NOT NULL,
-            password    TEXT    NOT NULL,
-            college     TEXT    NOT NULL,
-            course      TEXT    NOT NULL,
-            created_at  TEXT    DEFAULT CURRENT_TIMESTAMP,
-            is_active   INTEGER DEFAULT 1
-        )
-    """)
-    cursor.execute("""
-        CREATE TABLE IF NOT EXISTS sessions (
-            id          INTEGER PRIMARY KEY AUTOINCREMENT,
-            student_id  INTEGER NOT NULL,
-            email       TEXT    NOT NULL,
-            full_name   TEXT    NOT NULL,
-            login_at    TEXT    DEFAULT CURRENT_TIMESTAMP,
-            logout_at   TEXT,
-            is_active   INTEGER DEFAULT 1,
-            FOREIGN KEY(student_id) REFERENCES students(id)
-        )
-    """)
-    conn.commit()
-    conn.close()
 
-# ── Email Validation ──────────────────────────────────────────────────────────
-def is_valid_medical_email(email: str) -> tuple[bool, str]:
-    """
-    Check if email is from a valid medical college.
-    Returns (is_valid, reason)
-    """
-    email = email.lower().strip()
+def init_db(db):
+    with connection(db) as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS students (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                full_name   TEXT    NOT NULL,
+                email       TEXT    UNIQUE NOT NULL,
+                password    TEXT    NOT NULL,
+                college     TEXT    NOT NULL,
+                course      TEXT    NOT NULL,
+                tier        INTEGER DEFAULT 3,
+                created_at  TEXT    DEFAULT CURRENT_TIMESTAMP,
+                is_active   INTEGER DEFAULT 1
+            )
+        """)
+        if "tier" not in {row["name"] for row in cursor.execute("PRAGMA table_info(students)")}:
+            cursor.execute("ALTER TABLE students ADD COLUMN tier INTEGER DEFAULT 3")
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS sessions (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_id  INTEGER NOT NULL,
+                email       TEXT    NOT NULL,
+                full_name   TEXT    NOT NULL,
+                login_at    TEXT    DEFAULT CURRENT_TIMESTAMP,
+                logout_at   TEXT,
+                is_active   INTEGER DEFAULT 1,
+                FOREIGN KEY(student_id) REFERENCES students(id)
+            )
+        """)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS terms_acceptance (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                email TEXT NOT NULL,
+                accepted_at TEXT NOT NULL,
+                ip_address TEXT
+            )
+        """)
 
-    # Basic email format check
-    email_pattern = r'^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$'
-    if not re.match(email_pattern, email):
-        return False, "Invalid email format"
 
-    # Reject personal email providers
-    personal_domains = [
-        "gmail.com", "yahoo.com", "hotmail.com", "outlook.com",
-        "rediffmail.com", "icloud.com", "protonmail.com", "ymail.com"
-    ]
-    domain = email.split("@")[1]
-    if domain in personal_domains:
-        return False, "Personal emails not allowed. Please use your college email."
+def _start_session(conn, settings, row):
+    sid = conn.execute(
+        "INSERT INTO sessions (student_id, email, full_name) VALUES (?,?,?)",
+        (row["id"], row["email"], row["full_name"]),
+    ).lastrowid
+    token = issue_token(settings, "student", row["id"], sid)
+    student = {k: row[k] for k in ("email", "college", "course", "tier")}
+    student["name"] = row["full_name"]
+    return {"success": True, "message": "Signed in successfully.", "token": token,
+            "session_id": sid, "student": student}
 
-    # Check if it's an allowed academic domain
-    for allowed in ALLOWED_DOMAINS:
-        if email.endswith(allowed):
-            return True, "Valid medical college email"
 
-    return False, "Only medical college emails (.ac.in / .edu) are allowed."
-
-# ── Register ──────────────────────────────────────────────────────────────────
-def register_student(full_name: str, email: str, password: str,
-                     college: str, course: str) -> dict:
+def register_student(settings, full_name, email, password, college, course):
     """Register a new medical student."""
 
     # Validate inputs
@@ -132,10 +104,15 @@ def register_student(full_name: str, email: str, password: str,
     if len(password) < 6:
         return {"success": False, "message": "Password must be at least 6 characters."}
 
+    if len(password.encode()) > 72:
+        return {"success": False, "message": "Password exceeds the supported length."}
     # Validate email
-    is_valid, reason = is_valid_medical_email(email)
-    if not is_valid:
-        return {"success": False, "message": reason}
+    result = validate_college_email(email)
+    if not result["valid"]:
+        return {"success": False, "message": result["reason"]}
+
+    college_verified_name = result["college"]
+    college_tier = result["tier"]
 
     # Validate course
     if course not in ALLOWED_COURSES:
@@ -144,164 +121,70 @@ def register_student(full_name: str, email: str, password: str,
     # Hash password
     hashed = bcrypt.hashpw(password.encode('utf-8'), bcrypt.gensalt())
 
-    # Save to database
     try:
-        conn   = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute(
-            "INSERT INTO students (full_name, email, password, college, course) VALUES (?,?,?,?,?)",
-            (full_name.strip(), email.lower().strip(),
-             hashed.decode('utf-8'), college.strip(), course)
-        )
-        student_id = cursor.lastrowid
-        # Record session
-        cursor.execute(
-            "INSERT INTO sessions (student_id, email, full_name) VALUES (?,?,?)",
-            (student_id, email.lower().strip(), full_name.strip())
-        )
-        session_id = cursor.lastrowid
-        conn.commit()
-        conn.close()
-
-        # Generate token
-        token = generate_token(email.lower().strip(), full_name.strip())
-        return {
-            "success"    : True,
-            "message"    : f"Welcome to MedMentor, {full_name.split()[0]}! 🎉",
-            "token"      : token,
-            "session_id" : session_id,
-            "student"    : {"name": full_name.strip(), "email": email, "course": course, "college": college}
-        }
-
+        with connection(settings.db) as conn:
+            student_id = conn.execute(
+                "INSERT INTO students (full_name,email,password,college,course,tier) VALUES (?,?,?,?,?,?)",
+                (full_name.strip(), email.lower().strip(), hashed.decode(), college_verified_name,
+                 course, college_tier),
+            ).lastrowid
+            row = conn.execute("SELECT id,full_name,email,college,course,tier FROM students WHERE id=?",
+                               (student_id,)).fetchone()
+            return _start_session(conn, settings, row)
     except sqlite3.IntegrityError:
-        return {"success": False, "message": "This email is already registered. Please login."}
-    except Exception as e:
-        return {"success": False, "message": f"Registration failed: {str(e)}"}
+        return {"success": False, "message": "Unable to register with these details."}
 
-# ── Login ─────────────────────────────────────────────────────────────────────
-def login_student(email: str, password: str) -> dict:
-    """Login a medical student."""
 
-    if not email or not password:
-        return {"success": False, "message": "Email and password are required."}
+def login_student(settings, email, password):
+    failure = {"success": False, "message": "Invalid login details."}
+    with connection(settings.db) as conn:
+        row = conn.execute(
+            "SELECT id,full_name,email,password,college,course,tier FROM students "
+            "WHERE email=? AND is_active=1", (email.strip().lower(),),
+        ).fetchone()
+        try:
+            if not row or not bcrypt.checkpw(password.encode(), row["password"].encode()):
+                return failure
+        except ValueError:
+            return failure
+        return _start_session(conn, settings, row)
 
-    try:
-        conn   = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute(
-            "SELECT full_name, email, password, college, course, is_active FROM students WHERE email=?",
-            (email.lower().strip(),)
-        )
-        student = cursor.fetchone()
-        conn.close()
 
-        if not student:
-            return {"success": False, "message": "Email not found. Please register first."}
+def active_student(db, claims):
+    with connection(db) as conn:
+        row = conn.execute("""
+            SELECT s.id, s.email, s.full_name AS name, s.course, s.college, s.tier,
+                   a.id AS session_id,
+                   EXISTS(SELECT 1 FROM terms_acceptance t WHERE t.email=s.email) AS accepted
+              FROM students s JOIN sessions a ON a.student_id=s.id
+             WHERE s.id=? AND a.id=? AND a.is_active=1 AND a.logout_at IS NULL AND s.is_active=1
+        """, (int(claims["sub"]), claims["sid"])).fetchone()
+        return dict(row) if row else None
 
-        full_name, email_db, hashed_pw, college, course, is_active = student
 
-        if not is_active:
-            return {"success": False, "message": "Your account has been deactivated."}
+def logout_student(db, student):
+    with connection(db) as conn:
+        count = conn.execute(
+            "UPDATE sessions SET logout_at=CURRENT_TIMESTAMP,is_active=0 "
+            "WHERE id=? AND student_id=? AND is_active=1",
+            (student["session_id"], student["id"]),
+        ).rowcount
+        return {"success": count == 1}
 
-        # Check password
-        if not bcrypt.checkpw(password.encode('utf-8'), hashed_pw.encode('utf-8')):
-            return {"success": False, "message": "Incorrect password. Please try again."}
 
-        # Get student id
-        conn2   = sqlite3.connect(DB_PATH)
-        cursor2 = conn2.cursor()
-        cursor2.execute("SELECT id FROM students WHERE email=?", (email_db,))
-        row2 = cursor2.fetchone()
-        student_id = row2[0] if row2 else None
-
-        # Record session
-        session_id = None
-        if student_id:
-            cursor2.execute(
-                "INSERT INTO sessions (student_id, email, full_name) VALUES (?,?,?)",
-                (student_id, email_db, full_name)
-            )
-            session_id = cursor2.lastrowid
-            conn2.commit()
-        conn2.close()
-
-        # Generate token
-        token = generate_token(email_db, full_name)
-        return {
-            "success"    : True,
-            "message"    : f"Welcome back, {full_name.split()[0]}! 👋",
-            "token"      : token,
-            "session_id" : session_id,
-            "student"    : {"name": full_name, "email": email_db, "course": course, "college": college}
-        }
-
-    except Exception as e:
-        return {"success": False, "message": f"Login failed: {str(e)}"}
-
-# ── JWT Token ─────────────────────────────────────────────────────────────────
-def generate_token(email: str, name: str) -> str:
-    """Generate JWT token for authenticated student."""
-    payload = {
-        "email" : email,
-        "name"  : name,
-        "exp"   : datetime.utcnow() + timedelta(hours=TOKEN_EXPIRY_HOURS)
-    }
-    return jwt.encode(payload, SECRET_KEY, algorithm="HS256")
-
-def verify_token(token: str) -> dict | None:
-    """Verify JWT token. Returns payload or None if invalid."""
-    try:
-        payload = jwt.decode(token, SECRET_KEY, algorithms=["HS256"])
-        return payload
-    except jwt.ExpiredSignatureError:
-        return None
-    except jwt.InvalidTokenError:
-        return None
-
-# ── Logout ────────────────────────────────────────────────────────────────────
-def logout_student(session_id: int) -> dict:
-    """Mark a session as ended by setting logout_at and is_active=0."""
-    try:
-        conn   = sqlite3.connect(DB_PATH)
-        cursor = conn.cursor()
-        cursor.execute(
-            "UPDATE sessions SET logout_at=CURRENT_TIMESTAMP, is_active=0 WHERE id=?",
-            (session_id,)
-        )
-        conn.commit()
-        conn.close()
-        return {"success": True, "message": "Logged out successfully"}
-    except Exception as e:
-        return {"success": False, "message": str(e)}
-
-# ── Sessions (for admin) ──────────────────────────────────────────────────────
-def get_all_sessions() -> list:
-    """Return all sessions ordered by most recent login."""
-    try:
-        conn   = sqlite3.connect(DB_PATH)
-        conn.row_factory = sqlite3.Row
-        cursor = conn.cursor()
-        rows   = cursor.execute("""
-            SELECT id, student_id, email, full_name,
-                   login_at, logout_at, is_active
-            FROM sessions
-            ORDER BY login_at DESC
-            LIMIT 200
-        """).fetchall()
-        conn.close()
+def get_all_sessions(db):
+    with connection(db) as conn:
+        rows = conn.execute("""
+            SELECT id, student_id, email, full_name, login_at, logout_at, is_active
+            FROM sessions ORDER BY login_at DESC LIMIT 200
+        """)
         return [dict(r) for r in rows]
-    except Exception:
-        return []
 
-def get_online_count() -> int:
-    """Return number of currently active (logged-in) sessions."""
-    try:
-        conn  = sqlite3.connect(DB_PATH)
-        count = conn.execute("SELECT COUNT(*) FROM sessions WHERE is_active=1").fetchone()[0]
-        conn.close()
-        return count
-    except Exception:
-        return 0
 
-# ── Initialize DB on import ───────────────────────────────────────────────────
-init_db()
+def get_online_count(db):
+    with connection(db) as conn:
+        return conn.execute("""
+            SELECT COUNT(*) FROM sessions a JOIN students s ON a.student_id=s.id
+            WHERE a.is_active=1 AND s.is_active=1 AND a.logout_at IS NULL
+              AND a.login_at > datetime('now','-24 hours')
+        """).fetchone()[0]

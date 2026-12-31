@@ -1,0 +1,17 @@
+# Only send the web runtime to the builder.
+**
+!requirements.txt
+!admin.py
+!auth.py
+!bridge.py
+!clinical.py
+!colleges.py
+!security.py
+!voice.py
+!frontend/
+frontend/**
+!frontend/admin.html
+!frontend/index.html
+!frontend/login.html
+!frontend/logo.jpg
+!frontend/session.js

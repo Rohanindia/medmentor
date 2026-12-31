@@ -1,24 +1,11 @@
 """
 voice.py — Hindi & Kannada Voice/Language Support for MedMentor
 Uses Google Translate (free, via deep-translator) for translation.
-Groq is used ONLY for the AI medical response — saves ~66% of tokens.
+Groq is used ONLY for the AI medical response — translation uses a separate service.
 """
 
-import os
 import re
 from deep_translator import GoogleTranslator
-from dotenv import load_dotenv
-
-load_dotenv()
-
-# Groq is now only used for the AI medical answer, NOT for translation
-GROQ_API_KEY = os.environ.get("GROQ_API_KEY")
-
-try:
-    from groq import Groq
-    groq_client = Groq(api_key=GROQ_API_KEY) if GROQ_API_KEY else None
-except ImportError:
-    groq_client = None
 
 # ── Language code mapping ─────────────────────────────────────────────────────
 # Maps our internal language names → Google Translate language codes
@@ -142,8 +129,7 @@ def translate_to_english(text: str, source_lang: str) -> str:
     try:
         translated = GoogleTranslator(source=gt_code, target="en").translate(text)
         return translated or text
-    except Exception as e:
-        print(f"[voice] Google Translate (→en) error: {e}")
+    except Exception:
         return text
 
 
@@ -186,8 +172,7 @@ def translate_to_language(text: str, target_lang: str) -> str:
                 parts.append(chunk)
         return " ".join(parts)
 
-    except Exception as e:
-        print(f"[voice] Google Translate (→{target_lang}) error: {e}")
+    except Exception:
         return text
 
 
@@ -196,7 +181,9 @@ def get_medical_response_in_language(
     question      : str,
     language      : str,
     patient_context: str = "",
-    difficulty    : str  = "intermediate"
+    difficulty    : str  = "intermediate",
+    *,
+    groq_client
 ) -> dict:
     """
     Full multilingual pipeline — now Groq is called ONLY ONCE (for AI answer):
@@ -225,7 +212,6 @@ def get_medical_response_in_language(
 
     # Step 3: Google Translate → English (FREE, no Groq token used)
     english_question = translate_to_english(processed, language)
-    print(f"[voice] [{language}] Q translated: {english_question[:80]}...")
 
     # Step 4: Groq AI — English answer only (single token call)
     system_prompt = f"""You are MedMentor — a friendly AI clinical tutor for medical students.
@@ -248,13 +234,11 @@ Always end with ONE follow-up question."""
             temperature=0.7
         )
         english_response = ai_resp.choices[0].message.content.strip()
-        print(f"[voice] AI answered ({len(english_response)} chars)")
-    except Exception as e:
-        english_response = f"I apologize, I encountered an error: {str(e)}"
+    except Exception:
+        raise RuntimeError("Tutor service unavailable.") from None
 
     # Step 5: Google Translate → target language (FREE, no Groq token used)
     final_response = translate_to_language(english_response, language)
-    print(f"[voice] Response translated to {language} ({len(final_response)} chars)")
 
     return {
         "response"         : final_response,
