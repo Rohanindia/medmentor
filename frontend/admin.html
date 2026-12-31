@@ -803,7 +803,7 @@
           <label for="login-username">Username</label>
           <div class="input-wrap">
             <i class="fa-solid fa-user"></i>
-            <input type="text" id="login-username" placeholder="Rohan" autocomplete="username" required />
+            <input type="text" id="login-username" placeholder="Administrator username" autocomplete="username" required />
           </div>
         </div>
         <div class="form-group">
@@ -832,7 +832,7 @@
       <div class="logo-sq">🏥</div>
       <div>
         <h2>Med<span>Mentor</span></h2>
-        <p>Admin Panel v5.0</p>
+        <p>Admin Panel</p>
       </div>
     </div>
     <div class="sidebar-nav">
@@ -859,7 +859,7 @@
       <div class="admin-avatar">
         <div class="avatar-circle">R</div>
         <div class="info">
-          <p>Rohan</p>
+          <p>Administrator</p>
           <span>● Administrator</span>
         </div>
       </div>
@@ -937,7 +937,7 @@
         <div class="sub-stat">
           <i class="fa-solid fa-pills"></i>
           <div>
-            <div class="label">Drug Checks Done</div>
+            <div class="label">Historical checks (unverified)</div>
             <div class="value" id="stat-drug">—</div>
           </div>
         </div>
@@ -1110,7 +1110,7 @@
         <div style="display:grid; gap:16px;">
           <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px 20px;">
             <div style="font-size:11px; color:var(--text-3); text-transform:uppercase; letter-spacing:.8px; margin-bottom:6px;">Username</div>
-            <div style="font-weight:600;">Rohan</div>
+            <div style="font-weight:600;">Administrator</div>
           </div>
           <div style="background:var(--bg-elevated); border:1px solid var(--border); border-radius:var(--radius-sm); padding:16px 20px;">
             <div style="font-size:11px; color:var(--text-3); text-transform:uppercase; letter-spacing:.8px; margin-bottom:6px;">Role</div>
@@ -1150,11 +1150,12 @@
 <!-- ── Toast ── -->
 <div id="toast"><i class="fa-solid fa-circle-check"></i> <span id="toast-msg"></span></div>
 
+<script src="/app/session.js"></script>
 <script>
   /* ═══════════════════════════════════════════════════════════════
      CONFIGURATION
   ═══════════════════════════════════════════════════════════════ */
-  const API_BASE   = 'http://localhost:8000';
+  const API_BASE   = '';
   const TOKEN_KEY  = 'mm_admin_token';
   let allStudents  = [];
   let allSessions  = [];
@@ -1164,13 +1165,13 @@
   /* ═══════════════════════════════════════════════════════════════
      HELPERS
   ═══════════════════════════════════════════════════════════════ */
-  const token  = () => localStorage.getItem(TOKEN_KEY);
+  const token  = () => sessionStorage.getItem(TOKEN_KEY);
   const hdr    = () => ({ 'Content-Type':'application/json', 'Authorization':'Bearer '+token() });
 
   async function apiFetch(path, opts={}) {
     const res  = await fetch(API_BASE + path, { headers: hdr(), ...opts });
     const data = await res.json();
-    if (res.status === 401) { logout(); return null; }
+    if (res.status === 401 || res.status === 403) { logout(); return null; }
     return data;
   }
 
@@ -1218,7 +1219,7 @@
       });
       const data = await res.json();
       if (data.success) {
-        localStorage.setItem(TOKEN_KEY, data.token);
+        sessionStorage.setItem(TOKEN_KEY, data.token);
         enterDashboard();
       } else {
         errEl.textContent = data.message || 'Invalid credentials';
@@ -1235,7 +1236,10 @@
   }
 
   function logout() {
-    localStorage.removeItem(TOKEN_KEY);
+    if (token()) {
+      fetch('/admin/logout', {method: 'POST', headers: hdr(), mode: 'same-origin'}).catch(() => {});
+    }
+    sessionStorage.removeItem(TOKEN_KEY);
     clearInterval(refreshTimer);
     document.getElementById('dashboard-screen').classList.remove('show');
     document.getElementById('login-screen').style.display = 'flex';
@@ -1269,7 +1273,7 @@
       headers: {'Authorization':'Bearer '+t}
     }).then(r => r.json()).catch(() => ({valid:false}));
     if (data.valid) { enterDashboard(); }
-    else { localStorage.removeItem(TOKEN_KEY); }
+    else { sessionStorage.removeItem(TOKEN_KEY); }
   }
 
   async function loadAll() {
@@ -1443,7 +1447,7 @@
         <td class="muted">${s.id}</td>
         <td><strong>${escHtml(s.full_name)}</strong></td>
         <td class="muted">${escHtml(s.email)}</td>
-        <td class="muted">${escHtml(s.college)}</td>
+        <td class="muted">${escHtml(s.college)}${s.tier ? ` <span style="font-size:10px;padding:2px 6px;border-radius:4px;background:rgba(255,255,255,0.06);color:var(--accent);border:1px solid rgba(79,142,247,0.2);">Tier ${s.tier}</span>` : ''}</td>
         <td class="muted">${escHtml(s.course)}</td>
         <td class="muted">${formatDate(s.created_at)}</td>
         <td>${getLastSeen(s.email)}</td>
@@ -1460,7 +1464,7 @@
               <i class="fa-solid ${s.is_active ? 'fa-ban' : 'fa-circle-check'}"></i>
               ${s.is_active ? 'Deactivate' : 'Activate'}
             </button>
-            <button class="btn-delete" title="Delete student" onclick="promptDelete(${s.id}, '${escHtml(s.full_name)}')">
+            <button class="btn-delete" title="Delete student" onclick="promptDelete(${s.id}, this.closest('tr').querySelector('strong').textContent)">
               <i class="fa-solid fa-trash"></i>
             </button>
           </div>

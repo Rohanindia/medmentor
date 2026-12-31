@@ -463,10 +463,334 @@
                 padding: 0 20px 20px;
             }
         }
+
+        /* ── Terms & Conditions Modal ─────────────────────────── */
+        .modal-backdrop {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.75);
+            backdrop-filter: blur(6px);
+            z-index: 1000;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            animation: fadeIn 0.25s ease;
+        }
+
+        .modal-backdrop.show {
+            display: flex;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; }
+            to   { opacity: 1; }
+        }
+
+        .modal {
+            width: 100%;
+            max-width: 500px;
+            background: #111520;
+            border: 1px solid rgba(79,142,247,0.25);
+            border-radius: 20px;
+            box-shadow: 0 32px 100px rgba(0,0,0,0.7), 0 0 60px rgba(79,142,247,0.08);
+            display: flex;
+            flex-direction: column;
+            max-height: 90vh;
+            animation: slideUp 0.3s cubic-bezier(0.34,1.56,0.64,1);
+        }
+
+        @keyframes slideUp {
+            from { opacity: 0; transform: translateY(30px) scale(0.96); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
+        }
+
+        .modal-header {
+            padding: 22px 24px 16px;
+            border-bottom: 1px solid rgba(255,255,255,0.07);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+        }
+
+        .modal-icon {
+            width: 42px;
+            height: 42px;
+            background: linear-gradient(135deg,rgba(79,142,247,0.2),rgba(124,106,245,0.2));
+            border: 1px solid rgba(79,142,247,0.3);
+            border-radius: 12px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 20px;
+            flex-shrink: 0;
+        }
+
+        .modal-title {
+            font-family: 'Syne', sans-serif;
+            font-size: 17px;
+            font-weight: 700;
+            color: #f0f2f8;
+        }
+
+        .modal-subtitle {
+            font-size: 11.5px;
+            color: #9aa3b8;
+            margin-top: 2px;
+        }
+
+        .modal-body {
+            padding: 18px 24px;
+            overflow-y: auto;
+            flex: 1;
+            scrollbar-width: thin;
+            scrollbar-color: rgba(79,142,247,0.3) transparent;
+        }
+
+        .modal-body::-webkit-scrollbar { width: 5px; }
+        .modal-body::-webkit-scrollbar-track { background: transparent; }
+        .modal-body::-webkit-scrollbar-thumb { background: rgba(79,142,247,0.3); border-radius: 4px; }
+
+        .tc-section {
+            margin-bottom: 16px;
+        }
+
+        .tc-section h4 {
+            font-family: 'DM Mono', monospace;
+            font-size: 10px;
+            font-weight: 500;
+            color: #4f8ef7;
+            letter-spacing: 0.8px;
+            text-transform: uppercase;
+            margin-bottom: 6px;
+        }
+
+        .tc-section p, .tc-section li {
+            font-size: 12px;
+            color: #9aa3b8;
+            line-height: 1.65;
+        }
+
+        .tc-section ul {
+            padding-left: 16px;
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+        }
+
+        .tc-divider {
+            border: none;
+            border-top: 1px solid rgba(255,255,255,0.06);
+            margin: 14px 0;
+        }
+
+        .tc-read-badge {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            padding: 10px 14px;
+            background: rgba(79,142,247,0.07);
+            border: 1px solid rgba(79,142,247,0.18);
+            border-radius: 8px;
+            margin-top: 6px;
+            font-size: 11.5px;
+            color: #9aa3b8;
+            transition: background 0.2s;
+        }
+
+        .tc-read-badge.scrolled {
+            background: rgba(34,197,94,0.07);
+            border-color: rgba(34,197,94,0.25);
+            color: #86efac;
+        }
+
+        .modal-footer {
+            padding: 16px 24px 22px;
+            border-top: 1px solid rgba(255,255,255,0.07);
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+
+        .tc-check-row {
+            display: flex;
+            align-items: flex-start;
+            gap: 10px;
+            cursor: pointer;
+            user-select: none;
+        }
+
+        .tc-check-row input[type=checkbox] {
+            width: 17px;
+            height: 17px;
+            accent-color: #4f8ef7;
+            cursor: pointer;
+            flex-shrink: 0;
+            margin-top: 1px;
+        }
+
+        .tc-check-label {
+            font-size: 12px;
+            color: #9aa3b8;
+            line-height: 1.5;
+        }
+
+        .tc-check-label strong {
+            color: #f0f2f8;
+        }
+
+        .modal-actions {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn-decline {
+            flex: 1;
+            padding: 11px;
+            background: rgba(239,68,68,0.1);
+            border: 1px solid rgba(239,68,68,0.25);
+            border-radius: 10px;
+            color: #fca5a5;
+            font-family: 'Outfit', sans-serif;
+            font-size: 13px;
+            font-weight: 500;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-decline:hover {
+            background: rgba(239,68,68,0.18);
+        }
+
+        .btn-accept {
+            flex: 2;
+            padding: 11px;
+            background: linear-gradient(135deg,#4f8ef7,#7c6af5);
+            border: none;
+            border-radius: 10px;
+            color: #fff;
+            font-family: 'Outfit', sans-serif;
+            font-size: 13px;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all 0.2s;
+            letter-spacing: 0.3px;
+        }
+
+        .btn-accept:hover:not(:disabled) {
+            opacity: 0.88;
+            transform: translateY(-1px);
+            box-shadow: 0 8px 24px rgba(79,142,247,0.35);
+        }
+
+        .btn-accept:disabled {
+            opacity: 0.35;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        @media (max-width: 480px) {
+            .modal { border-radius: 16px; }
+            .modal-header { padding: 18px 18px 14px; }
+            .modal-body { padding: 14px 18px; }
+            .modal-footer { padding: 14px 18px 18px; }
+        }
     </style>
 </head>
 
 <body>
+
+    <!-- ── Terms & Conditions Modal ───────────────────────────── -->
+    <div class="modal-backdrop" id="tcModal" role="dialog" aria-modal="true" aria-labelledby="tcModalTitle">
+        <div class="modal">
+            <div class="modal-header">
+                <div class="modal-icon">📋</div>
+                <div>
+                    <div class="modal-title" id="tcModalTitle">Terms &amp; Conditions</div>
+                    <div class="modal-subtitle">Please read and accept before using MedMentor</div>
+                </div>
+            </div>
+            <div class="modal-body" id="tcModalBody" onscroll="onTcScroll()">
+
+                <div class="tc-section">
+                    <h4>1. Eligibility &amp; Purpose</h4>
+                    <p>MedMentor is an AI-powered clinical learning platform designed exclusively for enrolled students of NMC-approved / recognised medical colleges in India. By registering, you confirm that you are a bona fide student of an accredited medical institution.</p>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>2. Educational Use Only</h4>
+                    <p>For education only. Use synthetic cases. Drug interaction checking is unavailable. AI answers must not guide real patient care.</p>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>3. AI Limitations &amp; Accuracy</h4>
+                    <ul>
+                        <li>AI responses may contain errors or outdated information.</li>
+                        <li>Always cross-reference with standard textbooks (Harrison's, Gray's Anatomy, etc.) and your faculty.</li>
+                        <li>Do not rely solely on MedMentor for clinical decisions or patient care.</li>
+                    </ul>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>4. Account &amp; Data</h4>
+                    <ul>
+                        <li>You are responsible for maintaining the confidentiality of your login credentials.</li>
+                        <li>Your college email, name, and usage data may be stored to personalise your experience and for academic analysis.</li>
+                        <li>We do not sell or share your personal data with third parties for commercial purposes.</li>
+                        <li>Misuse of the platform (e.g., sharing accounts, commercial use, scraping) may result in immediate account suspension.</li>
+                    </ul>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>5. Intellectual Property</h4>
+                    <p>All AI-generated content, UI elements, and platform assets are the intellectual property of MedMentor. Reproduction or redistribution without written permission is prohibited.</p>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>6. Code of Conduct</h4>
+                    <ul>
+                        <li>Treat the AI tutor as a study aid, not a replacement for faculty or clinical training.</li>
+                        <li>Do not attempt to extract, reverse-engineer, or misuse the underlying AI models.</li>
+                        <li>Respectful and ethical use of the platform is mandatory.</li>
+                    </ul>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>7. Modifications &amp; Termination</h4>
+                    <p>MedMentor reserves the right to update these Terms at any time. Continued use after changes constitutes acceptance. We may suspend or terminate accounts that violate these terms without prior notice.</p>
+                </div>
+                <hr class="tc-divider">
+
+                <div class="tc-section">
+                    <h4>8. Governing Law</h4>
+                    <p>These Terms are governed by the laws of India. Any disputes shall be subject to the exclusive jurisdiction of courts in India.</p>
+                </div>
+
+                <div class="tc-read-badge" id="tcReadBadge">
+                    <span>📖</span>
+                    <span id="tcReadText">Scroll to the bottom to confirm you have read all terms</span>
+                </div>
+
+            </div>
+            <div class="modal-footer">
+                <label class="tc-check-row" for="tcAgreeCheck">
+                    <input type="checkbox" id="tcAgreeCheck" onchange="onTcCheckChange()">
+                    <span class="tc-check-label">I have read and understood all the Terms &amp; Conditions and agree to use MedMentor solely for <strong>educational purposes</strong>.</span>
+                </label>
+                <div class="modal-actions">
+                    <button class="btn-decline" id="tcDeclineBtn" onclick="declineTerms()">Decline</button>
+                    <button class="btn-accept" id="tcAcceptBtn" onclick="acceptTerms()" disabled>✅ Accept &amp; Continue</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <div class="container">
         <div class="card">
             <div class="card-header">
@@ -504,7 +828,7 @@
                     <div class="form-row">
                         <div class="form-group">
                             <label>Full Name</label>
-                            <input class="input" type="text" id="regName" placeholder="Dr. Rohan Kumar" required />
+                            <input class="input" type="text" id="regName" placeholder="Full name" required />
                         </div>
                         <div class="form-group">
                             <label>Course</label>
@@ -530,9 +854,17 @@
                         </div>
                     </div>
                     <div class="form-group">
-                        <label>Medical College Name</label>
-                        <input class="input" type="text" id="regCollege"
-                            placeholder="e.g. KLE Medical College, Belagavi" required />
+                      <label>Medical College</label>
+                      <div style="position:relative">
+                        <input class="input" type="text" id="collegeSearch"
+                          placeholder="🔍 Type to search your college..."
+                          oninput="filterColleges(this.value)"
+                          onblur="setTimeout(()=>document.getElementById('collegeDropdown').style.display='none',200)"
+                          autocomplete="off"/>
+                        <div id="collegeDropdown" style="display:none;position:absolute;top:100%;left:0;right:0;background:#181d2e;border:1px solid rgba(79,142,247,0.3);border-radius:8px;max-height:180px;overflow-y:auto;z-index:999;box-shadow:0 8px 24px rgba(0,0,0,0.5)"></div>
+                        <input type="hidden" id="regCollege"/>
+                      </div>
+                      <div class="email-hint" id="collegeHint">Search the college directory</div>
                     </div>
                     <div class="form-group">
                         <label>College Email</label>
@@ -542,7 +874,7 @@
                     </div>
                     <div class="examples">
                         <strong>✅ ALLOWED EMAILS</strong>
-                        rohan@kletech.ac.in · student@aiims.edu<br>
+                        Official institutional email address<br>
                         name@manipal.edu · id@jipmer.edu.in
                         <br><br>
                         <strong style="color:#fca5a5">❌ NOT ALLOWED</strong>
@@ -560,12 +892,78 @@
                 </form>
             </div>
             <div class="card-footer">
-                <div class="footer-text">🔒 Only verified medical college students can access MedMentor</div>
-                <div class="footer-badge"><span class="dot" id="adminDot" title=""></span>MCP · FHIR R4 · Groq AI · RxNorm</div>
+                <div class="footer-text">🔒 For medical students using an institutional email</div>
+                <div class="footer-badge"><span class="dot" id="adminDot" title=""></span>FHIR R4 sandbox · AI tutor</div>
             </div>
         </div>
     </div>
+    <script src="/app/session.js"></script>
     <script>
+        // ── College Search from existing DB ───────────────────────
+        let collegeList = [];
+
+        async function loadColleges() {
+          try {
+            const res  = await fetch('/colleges/list');
+            const data = await res.json();
+            collegeList = data.colleges || [];
+          } catch(e) {
+          }
+        }
+
+        function filterColleges(query) {
+          const dropdown = document.getElementById('collegeDropdown');
+          const hidden   = document.getElementById('regCollege');
+          const hint     = document.getElementById('collegeHint');
+
+          if (!query || query.length < 2) {
+            dropdown.style.display = 'none';
+            return;
+          }
+
+          const filtered = collegeList.filter(c =>
+            c.name.toLowerCase().includes(query.toLowerCase()) ||
+            (c.state && c.state.toLowerCase().includes(query.toLowerCase()))
+          ).slice(0, 8);
+
+          if (filtered.length === 0) {
+            dropdown.innerHTML = `<div style="padding:12px;color:#9aa3b8;font-size:12px;text-align:center">No college found. Try different spelling.</div>`;
+            dropdown.style.display = 'block';
+            return;
+          }
+
+          dropdown.innerHTML = filtered.map(c => `
+            <div onclick="selectCollege('${c.name.replace(/'/g,"\\'")}','${c.tier}')"
+              style="padding:10px 14px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.05);transition:background 0.15s"
+              onmouseover="this.style.background='rgba(79,142,247,0.1)'"
+              onmouseout="this.style.background='transparent'">
+              <div style="font-size:13px;color:#f0f2f8;font-weight:500">${c.name}</div>
+              <div style="font-size:10px;color:#64748b;margin-top:2px">
+                ${c.state || ''} &nbsp;·&nbsp;
+                <span style="color:${c.tier===1?'#22c55e':c.tier===2?'#4f8ef7':'#9aa3b8'}">
+                  ${c.tier===1?'⭐ Tier 1 — Central Govt':c.tier===2?'🏛️ Tier 2 — State Govt':'🎓 Tier 3 — NMC Approved'}
+                </span>
+              </div>
+            </div>
+          `).join('');
+
+          dropdown.style.display = 'block';
+        }
+
+        function selectCollege(name, tier) {
+          document.getElementById('collegeSearch').value = name;
+          document.getElementById('regCollege').value    = name;
+          document.getElementById('collegeDropdown').style.display = 'none';
+          document.getElementById('collegeHint').className    = 'email-hint valid';
+          document.getElementById('collegeHint').textContent  =
+            tier==='1' ? '✅ Tier 1 — Central Government Medical College' :
+            tier==='2' ? '✅ Tier 2 — Top State Medical College' :
+                         '✅ NMC Approved Medical College';
+        }
+
+        // Load colleges when page opens
+        loadColleges();
+
         function switchTab(tab) {
             document.getElementById('loginForm').classList.toggle('active', tab === 'login');
             document.getElementById('registerForm').classList.toggle('active', tab === 'register');
@@ -577,7 +975,7 @@
         function showAlert(msg, type = 'error') {
             const el = document.getElementById('alert');
             el.className = `alert alert-${type} show`;
-            el.innerHTML = `${type === 'error' ? '❌' : '✅'} ${msg}`;
+            el.textContent = `${type === 'error' ? '❌' : '✅'} ${msg}`;
         }
         function hideAlert() { document.getElementById('alert').classList.remove('show'); }
         function togglePw(id, btn) {
@@ -585,28 +983,50 @@
             input.type = input.type === 'password' ? 'text' : 'password';
             btn.textContent = input.type === 'password' ? '👁' : '🙈';
         }
-        function checkEmail(input) {
-            const email = input.value.toLowerCase();
+        async function checkEmail(input) {
+            const email = input.value.toLowerCase().trim();
             const hint = document.getElementById('emailHint');
-            const personal = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'rediffmail.com', 'icloud.com'];
-            const domain = email.split('@')[1] || '';
-            if (!email.includes('@')) {
+
+            if (!email.includes('@') || !email.includes('.')) {
                 hint.className = 'email-hint';
                 hint.textContent = 'Use your official college email address';
-                input.className = 'input'; return;
+                input.className = 'input';
+                return;
             }
-            if (personal.includes(domain)) {
-                hint.className = 'email-hint invalid';
-                hint.textContent = '❌ Personal emails not allowed. Use college email.';
-                input.className = 'input error';
-            } else if (domain.endsWith('.ac.in') || domain.endsWith('.edu') || domain.endsWith('.edu.in')) {
-                hint.className = 'email-hint valid';
-                hint.textContent = '✅ Valid medical college email!';
-                input.className = 'input success';
-            } else {
-                hint.className = 'email-hint invalid';
-                hint.textContent = '❌ Must be a .ac.in or .edu college email';
-                input.className = 'input error';
+
+            try {
+                const res = await fetch('/colleges/verify', {
+                    method: 'POST', headers: {'Content-Type': 'application/json'},
+                    body: JSON.stringify({email})
+                });
+                const data = await res.json();
+
+                if (data.valid) {
+                    hint.className = 'email-hint valid';
+                    hint.textContent = data.reason;
+                    input.className = 'input success';
+                } else {
+                    hint.className = 'email-hint invalid';
+                    hint.textContent = data.reason;
+                    input.className = 'input error';
+                }
+            } catch (e) {
+                // Fallback to basic check
+                const domain = email.split('@')[1] || '';
+                const personal = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'rediffmail.com', 'icloud.com'];
+                if (personal.includes(domain)) {
+                    hint.className = 'email-hint invalid';
+                    hint.textContent = '❌ Personal emails not allowed. Use college email.';
+                    input.className = 'input error';
+                } else if (domain.endsWith('.ac.in') || domain.endsWith('.edu') || domain.endsWith('.edu.in')) {
+                    hint.className = 'email-hint valid';
+                    hint.textContent = '✅ Valid college email';
+                    input.className = 'input success';
+                } else {
+                    hint.className = 'email-hint invalid';
+                    hint.textContent = '❌ Must be a .ac.in or .edu college email';
+                    input.className = 'input error';
+                }
             }
         }
         async function handleLogin(e) {
@@ -617,15 +1037,13 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner"></span>Logging in...';
             try {
-                const res = await fetch('http://localhost:8000/auth/login', {
+                const res = await fetch('/auth/login', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email, password })
                 });
                 const data = await res.json();
                 if (data.success) {
-                    localStorage.setItem('mm_token', data.token);
-                    localStorage.setItem('mm_student', JSON.stringify(data.student));
-                    if (data.session_id) localStorage.setItem('mm_session_id', data.session_id);
+                    rememberLogin(data);
                     showAlert(data.message, 'success');
                     setTimeout(() => { window.location.href = '/app'; }, 1000);
                 } else { showAlert(data.message, 'error'); }
@@ -635,6 +1053,70 @@
             btn.disabled = false;
             btn.innerHTML = 'Login to MedMentor';
         }
+        // ── Terms & Conditions Modal Logic ─────────────────────
+        let tcScrolled = false;
+        let pendingRedirect = null;
+
+        function showTermsModal(redirectUrl) {
+            pendingRedirect = redirectUrl;
+            tcScrolled = false;
+            document.getElementById('tcAgreeCheck').checked = false;
+            document.getElementById('tcAcceptBtn').disabled = true;
+            document.getElementById('tcReadBadge').classList.remove('scrolled');
+            document.getElementById('tcReadText').textContent = 'Scroll to the bottom to confirm you have read all terms';
+            // Reset scroll
+            const body = document.getElementById('tcModalBody');
+            body.scrollTop = 0;
+            document.getElementById('tcModal').classList.add('show');
+            // Check if content is short enough to not need scrolling
+            setTimeout(() => checkTcFullyScrolled(), 100);
+        }
+
+        function checkTcFullyScrolled() {
+            const el = document.getElementById('tcModalBody');
+            if (el.scrollTop + el.clientHeight >= el.scrollHeight - 10) {
+                markTcScrolled();
+            }
+        }
+
+        function onTcScroll() {
+            checkTcFullyScrolled();
+        }
+
+        function markTcScrolled() {
+            if (tcScrolled) return;
+            tcScrolled = true;
+            const badge = document.getElementById('tcReadBadge');
+            badge.classList.add('scrolled');
+            document.getElementById('tcReadText').textContent = '✅ You have read all the terms';
+            // Enable checkbox
+            document.getElementById('tcAgreeCheck').disabled = false;
+        }
+
+        function onTcCheckChange() {
+            const checked = document.getElementById('tcAgreeCheck').checked;
+            document.getElementById('tcAcceptBtn').disabled = !checked || !tcScrolled;
+        }
+
+        async function acceptTerms() {
+            if (!document.getElementById('tcAgreeCheck').checked || !tcScrolled) return;
+            try {
+                await studentFetch('/terms/accept', {method: 'POST'});
+                sessionStorage.setItem('mm_terms_accepted', 'true');
+                if (pendingRedirect) window.location.href = pendingRedirect;
+            } catch {
+                alert('Could not record acceptance. Please sign in again or retry.');
+                if (!sessionStorage.getItem('mm_token')) window.location.reload();
+            }
+        }
+
+        async function declineTerms() {
+            await endSession();
+            document.getElementById('tcModal').classList.remove('show');
+            pendingRedirect = null;
+            showAlert('You must accept the Terms & Conditions to use MedMentor.', 'error');
+        }
+
         async function handleRegister(e) {
             e.preventDefault(); hideAlert();
             const full_name = document.getElementById('regName').value.trim();
@@ -651,17 +1133,16 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner"></span>Creating account...';
             try {
-                const res = await fetch('http://localhost:8000/auth/register', {
+                const res = await fetch('/auth/register', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ full_name, email, password, college, course })
                 });
                 const data = await res.json();
                 if (data.success) {
-                    localStorage.setItem('mm_token', data.token);
-                    localStorage.setItem('mm_student', JSON.stringify(data.student));
-                    if (data.session_id) localStorage.setItem('mm_session_id', data.session_id);
+                    rememberLogin(data);
                     showAlert(data.message, 'success');
-                    setTimeout(() => { window.location.href = '/app'; }, 1000);
+                    // Show T&C modal before redirecting
+                    setTimeout(() => showTermsModal('/app'), 600);
                 } else { showAlert(data.message, 'error'); }
             } catch (err) {
                 showAlert('Cannot connect to server. Make sure bridge.py is running!', 'error');
@@ -669,18 +1150,13 @@
             btn.disabled = false;
             btn.innerHTML = 'Create My Account';
         }
-        (function () {
-            const token = localStorage.getItem('mm_token');
-            if (token) {
-                fetch('http://localhost:8000/auth/verify', {
-                    headers: { 'Authorization': `Bearer ${token}` }
-                }).then(r => r.json()).then(data => {
-                    if (data.valid) window.location.href = '/app';
-                }).catch(() => { });
-            }
-        })();
+        if (sessionStorage.getItem('mm_token')) {
+            studentFetch('/auth/verify').then(r => r.json()).then(data => {
+                if (data.valid) window.location.replace('/app/');
+                else clearStudent();
+            }).catch(clearStudent);
+        }
 
-        // Secret admin shortcut — click the green blinking dot once
         document.getElementById('adminDot').addEventListener('click', function(e) {
             e.stopPropagation();
             window.location.href = '/app/admin.html';

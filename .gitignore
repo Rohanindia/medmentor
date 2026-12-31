@@ -1,11 +1,20 @@
 # Environment secrets
 .env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
 
 # Python cache
 __pycache__/
 *.pyc
 *.pyo
 *.pyd
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
 
 # Virtual environment
 venv/
@@ -13,10 +22,24 @@ venv/
 
 # SQLite database (keep local only — never push to GitHub)
 *.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.bak
+*.backup
+*.dump
+*.sql
+backups/
+backup/
+*.db.*
 medmentor.db
 
 # Logs
 *.log
+*.log.*
+logs/
 error.log
 
 # IDE files

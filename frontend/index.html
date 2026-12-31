@@ -347,6 +347,75 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
 </style>
 </head>
 <body>
+<!-- Terms & Conditions Modal -->
+<div id="termsModal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,0.85);z-index:9999;align-items:center;justify-content:center;backdrop-filter:blur(6px)">
+  <div style="background:#111520;border:1px solid rgba(79,142,247,0.3);border-radius:16px;width:90%;max-width:560px;max-height:85vh;display:flex;flex-direction:column;box-shadow:0 24px 80px rgba(0,0,0,0.6)">
+
+    <!-- Header -->
+    <div style="padding:24px 28px 16px;border-bottom:1px solid rgba(255,255,255,0.07)">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:6px">
+        <div style="width:32px;height:32px;background:linear-gradient(135deg,#4f8ef7,#7c6af5);border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:16px">🩺</div>
+        <span style="font-family:'Syne',sans-serif;font-size:18px;font-weight:700;background:linear-gradient(135deg,#4f8ef7,#7c6af5);-webkit-background-clip:text;-webkit-text-fill-color:transparent">MedMentor</span>
+      </div>
+      <div style="font-size:16px;font-weight:600;color:#f0f2f8">Terms of Use & Disclaimer</div>
+      <div style="font-size:12px;color:#64748b;margin-top:2px">Please read carefully before using MedMentor</div>
+    </div>
+
+    <!-- Scrollable Terms Content -->
+    <div style="padding:20px 28px;overflow-y:auto;flex:1;font-size:13px;color:#9aa3b8;line-height:1.8">
+
+      <div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);border-radius:8px;padding:12px 14px;margin-bottom:16px;color:#fca5a5;font-size:12.5px">
+        ⚠️ <strong>IMPORTANT:</strong> MedMentor is an AI educational tool only. It does NOT replace professional medical advice. Never make clinical decisions based solely on this tool.
+      </div>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">1. Educational Purpose Only</p>
+      <p style="margin-bottom:14px">MedMentor is for clinical education using fictional cases only. Never use the tutor for treatment decisions.</p>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">2. Not a Medical Device</p>
+      <p style="margin-bottom:14px">MedMentor is not a certified medical device, clinical decision support system, or diagnostic tool. It is not approved by any medical regulatory body (NMC, FDA, CE) for clinical use.</p>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">3. Drug Interaction Checker</p>
+      <p>Drug interaction checking is unavailable. No medication assessment is provided.</p>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">4. Prohibited Uses</p>
+      <p style="margin-bottom:8px">You agree that you will NOT use MedMentor to:</p>
+      <ul style="margin-left:16px;margin-bottom:14px">
+        <li>Harm, poison, or cause injury to any person</li>
+        <li>Replace professional medical consultation</li>
+        <li>Share patient information without consent</li>
+        <li>Use AI responses as legal or clinical evidence</li>
+        <li>Attempt to extract harmful medical information</li>
+      </ul>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">5. Activity Monitoring</p>
+      <p>Login sessions and terms acceptance are recorded. Never submit identifiable patient information.</p>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">6. AI Limitations</p>
+      <p style="margin-bottom:14px">MedMentor uses Groq AI (Llama 3.3) which may occasionally produce inaccurate information. Always verify critical medical information with authoritative sources like textbooks, PubMed, or your faculty.</p>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">7. Account Responsibility</p>
+      <p style="margin-bottom:14px">You are responsible for all activity under your account. Do not share your login credentials with anyone. Violation of these terms will result in immediate account suspension and may be reported to your medical college.</p>
+
+      <p style="color:#f0f2f8;font-weight:600;margin-bottom:6px">8. Data & Privacy</p>
+      <p>Questions, case text and speech may be processed by external AI, translation and speech providers. Use only fictional cases.</p>
+
+      <div style="background:rgba(79,142,247,0.08);border:1px solid rgba(79,142,247,0.2);border-radius:8px;padding:12px 14px;margin-top:8px;font-size:12px;color:#93c5fd">
+        For medical education only. Use synthetic data.
+      </div>
+    </div>
+
+    <!-- Footer Buttons -->
+    <div style="padding:16px 28px 20px;border-top:1px solid rgba(255,255,255,0.07);display:flex;gap:10px">
+      <button onclick="declineTerms()" style="flex:1;padding:11px;background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.25);border-radius:9px;color:#fca5a5;font-family:'Outfit',sans-serif;font-size:13px;font-weight:500;cursor:pointer">
+        ❌ Decline & Logout
+      </button>
+      <button onclick="acceptTerms()" style="flex:2;padding:11px;background:linear-gradient(135deg,#4f8ef7,#7c6af5);border:none;border-radius:9px;color:#fff;font-family:'Outfit',sans-serif;font-size:13px;font-weight:600;cursor:pointer;box-shadow:0 4px 14px rgba(79,142,247,0.3)">
+        ✅ I Agree — Start Learning
+      </button>
+    </div>
+
+  </div>
+</div>
 <div class="app">
 
   <!-- ── SIDEBAR ── -->
@@ -364,7 +433,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
     <div class="sidebar-section">
       <div class="section-label">Patient Context</div>
       <div class="patient-group">
-        <input class="input-field" id="patientId" type="text" placeholder="Patient ID (e.g. example)" value="example"/>
+        <input class="input-field" id="patientId" type="text" placeholder="FHIR sandbox patient ID"/>
         <select class="select-field" id="difficulty">
           <option value="beginner">Beginner</option>
           <option value="intermediate" selected>Intermediate</option>
@@ -394,7 +463,7 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
     <div class="tools-list">
       <button class="tool-btn" onclick="quickTool('get_patient_case')"><div class="tool-dot" style="background:#4f8ef7"></div>Get Patient Case</button>
       <button class="tool-btn" onclick="quickTool('get_lab_results')"><div class="tool-dot" style="background:#06b6d4"></div>Get Lab Results</button>
-      <button class="tool-btn" onclick="quickTool('get_drug_interactions')"><div class="tool-dot" style="background:#f59e0b"></div>Check Drug Interactions</button>
+      <button class="tool-btn" disabled>Drug checks unavailable</button>
       <button class="tool-btn" onclick="quickTool('get_clinical_question')"><div class="tool-dot" style="background:#22c55e"></div>Generate Question</button>
     </div>
 
@@ -409,8 +478,8 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
       <button class="logout-btn" onclick="handleLogout()">
         <span>🚪</span> Logout
       </button>
-      <div><span class="status-dot"></span>MCP Server Connected</div>
-      <div style="margin-top:3px">Groq AI · FHIR R4 · RxNorm</div>
+      <div>Clinical tools &middot; FHIR test server</div>
+      <div style="margin-top:3px">Drug checks unavailable</div>
     </div>
   </aside>
 
@@ -419,7 +488,6 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
     <div class="chat-header">
       <div class="chat-title">Clinical <em>Reasoning</em> Session</div>
       <div class="badges">
-        <span class="badge b-blue">MCP</span>
         <span class="badge b-cyan">FHIR</span>
         <span class="badge b-green">Groq AI</span>
         <span class="lang-badge-header" id="langBadge">🇬🇧 English</span>
@@ -430,11 +498,11 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
       <div class="welcome" id="welcome">
         <div class="welcome-icon">🧠</div>
         <h2>Welcome to MedMentor</h2>
-        <p>Your free AI clinical tutor. Load a patient case or ask me anything about medicine — in simple words anyone can understand.</p>
+        <p>Your educational AI tutor. Load a patient case or ask me anything about medicine — in simple words anyone can understand.</p>
         <div class="quick-grid">
           <button class="quick-btn" onclick="sendQuick('Load a patient case and give me the clinical summary')"><span class="quick-icon">📋</span>Load patient case</button>
           <button class="quick-btn" onclick="sendQuick('What are the lab results for this patient?')"><span class="quick-icon">🔬</span>View lab results</button>
-          <button class="quick-btn" onclick="sendQuick('Check drug interactions for warfarin and ibuprofen')"><span class="quick-icon">💊</span>Check drug interactions</button>
+          <button class="quick-btn" disabled>Drug checks unavailable</button>
           <button class="quick-btn" onclick="sendQuick('Give me a clinical reasoning question to test my knowledge')"><span class="quick-icon">❓</span>Get a quiz question</button>
         </div>
       </div>
@@ -458,7 +526,20 @@ body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellips
   </main>
 </div>
 
+<script src="/app/session.js"></script>
 <script>
+async function acceptTerms() {
+  try {
+    await studentFetch('/terms/accept', {method: 'POST'});
+    sessionStorage.setItem('mm_terms_accepted', 'true');
+    document.getElementById('termsModal').style.display = 'none';
+  } catch {
+    alert('Could not record acceptance. Please retry.');
+  }
+}
+
+function declineTerms() { return endSession(); }
+
 // ── Theme Toggle ───────────────────────────────────────────────────────
 const THEME_KEY    = 'medmentor-theme';
 const LANGUAGE_KEY = 'mm_language';
@@ -543,36 +624,27 @@ function showLanguageWelcome(lang) {
 })();
 
 // ── Auth Gate + User Info ─────────────────────────────────────────────────
-(function() {
-  const token   = localStorage.getItem('mm_token');
-  const student = JSON.parse(localStorage.getItem('mm_student') || 'null');
-  if (!token) {
-    window.location.href = '/app/login.html';
-    return;
-  }
-  // Verify token with server
-  fetch('http://localhost:8000/auth/verify', {
-    headers: { 'Authorization': 'Bearer ' + token }
-  }).then(r => r.json()).then(data => {
-    if (!data.valid) {
-      localStorage.removeItem('mm_token');
-      localStorage.removeItem('mm_student');
-      localStorage.removeItem('mm_session_id');
-      window.location.href = '/app/login.html';
+(async function() {
+  try {
+    const response = await studentFetch('/auth/verify');
+    const data = await response.json();
+    if (!data.valid) return signInAgain();
+    const student = data.student;
+    if (!sessionStorage.getItem('mm_terms_accepted')) {
+      document.getElementById('termsModal').style.display = 'flex';
     }
-  }).catch(() => { /* allow offline usage */ });
-  // Show student info in sidebar
-  if (student) {
     const nameEl   = document.getElementById('sidebarUserName');
     const courseEl = document.getElementById('sidebarUserCourse');
     if (nameEl)   nameEl.textContent   = student.name   || 'Student';
     if (courseEl) courseEl.textContent = student.course || 'Medical Student';
+  } catch {
+    signInAgain();
   }
 })();
 
 // ── State ──────────────────────────────────────────────────────────────
 const state = {
-  patientId    : 'example',
+  patientId    : '',
   difficulty   : 'intermediate',
   history      : [],
   loading      : false,
@@ -584,7 +656,7 @@ async function askGroq(message) {
   try {
     const lang = currentLanguage || 'english';
     const endpoint = (lang === 'hindi' || lang === 'kannada') ? '/voice/chat' : '/chat';
-    const res = await fetch('http://localhost:8000' + endpoint, {
+    const res = await studentFetch(endpoint, {
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({
@@ -598,58 +670,59 @@ async function askGroq(message) {
     });
     if (res.ok) {
       const data = await res.json();
-      return data.response || fallback(message);
+      return data.response || 'Tutor service unavailable.';
     }
-  } catch(e) {}
-  return fallback(message);
+  } catch {}
+  return 'Tutor service unavailable.';
 }
 
 async function callTool(toolName, args) {
   try {
-    const res = await fetch('http://localhost:8000/tool', {
+    const res = await studentFetch('/tool', {
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({ tool: toolName, arguments: args }),
       signal : AbortSignal.timeout(10000)
     });
-    if (res.ok) {
-      const data = await res.json();
-      return data.result;
-    }
-  } catch(e) {}
-  return demoTool(toolName, args);
+    return await res.json();
+  } catch {
+    return {available:false, result:'Clinical lookup unavailable. No results returned.'};
+  }
 }
 
 // ── Router ─────────────────────────────────────────────────────────────
 async function runTutor(msg) {
   const lower = msg.toLowerCase();
+  if (/\binteract(?:ion|ions|s)?\b|\bcheck (?:my |these )?(?:drugs?|medicines?|medications?)\b|इंटरैक्शन|परस्पर क्रिया|दवा.{0,80}साथ|ಒಟ್ಟಿಗೆ|ಪರಸ್ಪರ ಕ್ರಿಯೆ/i.test(lower)) {
+    return 'Drug interaction checking is unavailable. No assessment was performed.';
+  }
   let toolResult = null;
   let toolName   = null;
 
   if (lower.includes('load') || lower.includes('patient case') || lower.includes('summary')) {
     toolName = 'get_patient_case';
     showToolIndicator('get_patient_case');
+    state.patientId = document.getElementById('patientId').value.trim();
+    state.patientSummary = null;
+    state.history = [];
     toolResult = await callTool('get_patient_case', { patient_id: state.patientId });
-    state.patientSummary = toolResult;
   } else if (lower.includes('lab result') || lower.includes('blood test') || lower.includes('lab report')) {
     toolName = 'get_lab_results';
     showToolIndicator('get_lab_results');
-    toolResult = await callTool('get_lab_results', { patient_id: state.patientId });
-  } else if (lower.includes('drug') || lower.includes('interaction') || lower.includes('medicine safe')) {
-    const stopWords = ['check','drug','inter','interactions','interaction','medication','medications','between','and','for','the','please','what','are','tell','me','about','is','safe'];
-    const words     = lower.split(/\s+/);
-    const drugWords = words.filter(w => w.length > 3 && !stopWords.includes(w));
-    toolName        = 'get_drug_interactions';
-    showToolIndicator('get_drug_interactions');
-    toolResult = await callTool('get_drug_interactions', {
-      drug_one: drugWords[0] || 'warfarin',
-      drug_two: drugWords[1] || 'ibuprofen'
-    });
+    const selectedId = document.getElementById('patientId').value.trim();
+    if (state.patientId !== selectedId) {
+      state.patientSummary = null;
+      state.history = [];
+    }
+    state.patientId = selectedId;
+    toolResult = await callTool('get_lab_results', {patient_id: state.patientId});
+  } else if (/medicine safe|drug.{0,20}together/.test(lower)) {
+    return 'Drug interaction checking is unavailable. No assessment was performed.';
   } else if (lower.includes('question') || lower.includes('quiz') || lower.includes('test me') || lower.includes('ask me')) {
     toolName = 'get_clinical_question';
     showToolIndicator('get_clinical_question');
     toolResult = await callTool('get_clinical_question', {
-      patient_summary: state.patientSummary || 'Patient with T2DM, Hypertension, CKD Stage 3.',
+      patient_summary: state.patientSummary || '',
       difficulty: state.difficulty
     });
   }
@@ -658,10 +731,13 @@ async function runTutor(msg) {
   removeToolIndicator();
 
   if (toolResult) {
+    if (!toolResult.available) return toolResult.result || 'Clinical lookup unavailable.';
+    toolResult = toolResult.result;
+    if (toolName === 'get_patient_case') state.patientSummary = toolResult;
     const formatted = formatTool(toolResult);
     setTimeout(async () => {
       addTyping();
-      const explanation = await askGroq(`The FHIR tool returned:\n${toolResult}\n\nExplain this in simple language and ask one follow-up question.`);
+      const explanation = await askGroq(`The educational tool returned:\n${toolResult}\n\nExplain this in simple language and ask one follow-up question.`);
       removeTyping();
       addMsg('ai', explanation, true, true);
       state.history.push({ role:'ai', content: explanation });
@@ -670,19 +746,6 @@ async function runTutor(msg) {
   }
 
   return await askGroq(msg);
-}
-
-// ── Demo fallbacks ─────────────────────────────────────────────────────
-function fallback(msg) {
-  return `Great question! Let me help you think through this clinically.<br><br><strong>Approach:</strong> Start with the primary complaint, assess vitals, review medications, then correlate with lab values.<br><br><em>💡 Make sure bridge.py is running for real Groq AI responses!</em>`;
-}
-
-function demoTool(name, args) {
-  if (name === 'get_patient_case') return "**Patient Case**\nName: John Smith\nGender: male\nDOB: 1957-04-15\n\n**Active Conditions** (3):\n  • Type 2 Diabetes Mellitus\n  • Hypertension\n  • Chronic Kidney Disease Stage 3\n\n**Medications** (4):\n  • Metformin 500mg\n  • Lisinopril 10mg\n  • Warfarin 5mg\n  • Furosemide 40mg";
-  if (name === 'get_lab_results') return "**Lab Results**\n\n  • HbA1c: 8.2 %  [2024-11-01]\n  • Serum Creatinine: 2.1 mg/dL  [2024-11-01]\n  • eGFR: 38 mL/min/1.73m²  [2024-11-01]\n  • Blood Pressure: 148/92 mmHg  [2024-11-01]\n  • INR: 2.8  [2024-11-01]";
-  if (name === 'get_drug_interactions') return "**Drug Interactions**\n\n  ⚠️  [HIGH] Warfarin + Ibuprofen may increase bleeding risk.\n  ⚠️  [MODERATE] Ibuprofen may worsen renal function in CKD.";
-  if (name === 'get_clinical_question') return "**Clinical Question** (Intermediate)\n\n❓ Given the medication list and lab results, what drug interaction risks should you assess first?\n\n_Think carefully. Consider the full clinical picture._";
-  return 'Tool unavailable.';
 }
 
 // ── UI Helpers ─────────────────────────────────────────────────────────
@@ -770,8 +833,8 @@ function addMsg(role, content, isHTML=false, isAI=false) {
     const lang     = currentLanguage || 'english';
     const langMeta = LANG_META[lang] || LANG_META.english;
     // Always render AI content through markdown parser
-    const rendered = markdownToHTML(isHTML ? content.replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'') : content)
-                     || (isHTML ? content : esc(content));
+    const clean = isHTML ? content.replace(/<br\s*\/?>/gi,'\n').replace(/<[^>]+>/g,'') : content;
+    const rendered = markdownToHTML(esc(clean));
     const speakBtn = (lang !== 'english')
       ? `<button class="speak-btn" id="spk_${msgId}" onclick="speakText('${msgId}','${langMeta.speechLang}')" title="Read aloud">🔊 ${lang==='hindi'?'सुनें':'ಕೇಳಿ'}</button>`
       : `<button class="speak-btn" id="spk_${msgId}" onclick="speakText('${msgId}','en-US')" title="Read aloud">🔊</button>`;
@@ -860,13 +923,22 @@ function sendQuick(msg) { document.getElementById('msgInput').value = msg; sendM
 function handleKey(e)   { if (e.key==='Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); } }
 
 async function loadPatient() {
-  state.patientId  = document.getElementById('patientId').value.trim() || 'example';
+  state.patientId = document.getElementById('patientId').value.trim();
+  state.patientSummary = null;
+  state.history = [];
   state.difficulty = document.getElementById('difficulty').value;
   hideWelcome(); state.loading = true;
   addMsg('user', `Load patient: ${state.patientId} (${state.difficulty})`);
   addTyping(); showToolIndicator('get_patient_case');
   await sleep(500); removeToolIndicator();
-  const result = await callTool('get_patient_case', { patient_id: state.patientId });
+  const lookup = await callTool('get_patient_case', { patient_id: state.patientId });
+  if (!lookup.available) {
+    removeTyping();
+    addMsg('ai', lookup.result || 'Patient lookup unavailable.');
+    state.loading = false;
+    return;
+  }
+  const result = lookup.result;
   state.patientSummary = result;
   removeTyping();
   addMsg('ai', formatTool(result), true);
@@ -883,7 +955,6 @@ function quickTool(tool) {
   const prompts = {
     get_patient_case      : 'Load a patient case and give me the clinical summary',
     get_lab_results       : 'What are the lab results for this patient?',
-    get_drug_interactions : 'Check drug interactions for warfarin and ibuprofen',
     get_clinical_question : 'Give me a clinical reasoning question to test my knowledge'
   };
   document.getElementById('msgInput').value = prompts[tool] || '';
@@ -896,35 +967,18 @@ function clearChat() {
     <div class="welcome" id="welcome">
       <div class="welcome-icon">🧠</div>
       <h2>Welcome to MedMentor</h2>
-      <p>Your free AI clinical tutor. Load a patient case or ask me anything about medicine!</p>
+      <p>Your educational AI tutor. Load a patient case or ask me anything about medicine!</p>
       <div class="quick-grid">
         <button class="quick-btn" onclick="sendQuick('Load a patient case and give me the clinical summary')"><span class="quick-icon">📋</span>Load patient case</button>
         <button class="quick-btn" onclick="sendQuick('What are the lab results for this patient?')"><span class="quick-icon">🔬</span>View lab results</button>
-        <button class="quick-btn" onclick="sendQuick('Check drug interactions for warfarin and ibuprofen')"><span class="quick-icon">💊</span>Check drug interactions</button>
+        <button class="quick-btn" disabled>Drug checks unavailable</button>
         <button class="quick-btn" onclick="sendQuick('Give me a clinical reasoning question to test my knowledge')"><span class="quick-icon">❓</span>Get a quiz question</button>
       </div>
     </div>`;
 }
 
 // ── Logout ─────────────────────────────────────────────────────────────────
-async function handleLogout() {
-  const sessionId = localStorage.getItem('mm_session_id');
-  // Call backend to mark session closed
-  if (sessionId) {
-    try {
-      await fetch('http://localhost:8000/auth/logout', {
-        method : 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body   : JSON.stringify({ session_id: parseInt(sessionId) })
-      });
-    } catch(e) { /* logout anyway even if server is down */ }
-  }
-  // Clear all local data
-  localStorage.removeItem('mm_token');
-  localStorage.removeItem('mm_student');
-  localStorage.removeItem('mm_session_id');
-  window.location.href = '/app/login.html';
-}
+function handleLogout() { return endSession(); }
 
 // ── Voice Recording (Web Speech API) ──────────────────────────────────────
 let recognition   = null;
@@ -1020,10 +1074,9 @@ let _sarvamReady = null;   // null = unchecked, true/false after first check
 async function _checkSarvam() {
   if (_sarvamReady !== null) return _sarvamReady;
   try {
-    const r = await fetch('http://localhost:8000/voice/tts/status');
+    const r = await studentFetch('/voice/tts/status');
     const d = await r.json();
     _sarvamReady = d.sarvam_configured === true;
-    console.log('[TTS] Sarvam AI configured:', _sarvamReady);
   } catch(e) {
     _sarvamReady = false;
   }
@@ -1033,7 +1086,7 @@ async function _checkSarvam() {
 // ── Sarvam AI TTS (Primary — real Indian voice) ────────────────────────────
 async function _speakWithSarvam(text, language, btn2) {
   try {
-    const res = await fetch('http://localhost:8000/voice/tts', {
+    const res = await studentFetch('/voice/tts', {
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({ text: text.slice(0, 500), language })
@@ -1059,13 +1112,10 @@ async function _speakWithSarvam(text, language, btn2) {
         if (btn2) btn2.classList.remove('speaking');
       };
       await audio.play();
-      console.log(`[TTS] Sarvam AI playing: ${data.speaker} (${language})`);
       return true;   // success
     }
-    console.warn('[TTS] Sarvam returned no audio:', data.error);
     return false;
   } catch(e) {
-    console.warn('[TTS] Sarvam call failed:', e.message);
     return false;
   }
 }
@@ -1146,8 +1196,7 @@ async function speakText(msgId, speechLang) {
 
   // ── Layer 2: Google Translate TTS (good quality, free) ────────────────
   if (isIndian) {
-    console.log('[TTS] Using Google Translate TTS fallback');
-    _speakWithGoogleTTS(text, speechLang.split('-')[0], btn2);
+    if (sessionStorage.getItem('mm_token')) _speakWithGoogleTTS(text, speechLang.split('-')[0], btn2);
     return;
   }
 
@@ -1158,7 +1207,6 @@ async function speakText(msgId, speechLang) {
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang  = speechLang || 'en-US';
   utterance.rate  = 0.88;
-  if (bestVoice)  { utterance.voice = bestVoice; console.log('[TTS] Web Speech:', bestVoice.name); }
   utterance.onstart = () => { if (btn2) btn2.classList.add('speaking'); };
   utterance.onend   = () => { if (btn2) btn2.classList.remove('speaking'); };
   utterance.onerror = () => { if (btn2) btn2.classList.remove('speaking'); };

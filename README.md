@@ -1,57 +1,88 @@
 # 🏥 MedMentor — AI Clinical Tutor
 
-> **"ChatGPT gives you the answer. MedMentor makes you a better doctor."**
+MedMentor is a local clinical reasoning tutor for medical students. This Day 1 web
+build is for education with fictional examples only. Use no identifiable patient
+information. Drug interaction checks are disabled. An unavailable lookup provides
+no clinical assessment.
 
-An AI-powered clinical tutor that teaches medical students and helps patients understand their health. Now with complete **Hindi & Kannada Voice Support**, **Sarvam AI Indian Text-to-Speech (TTS)**, and a **Claude-style premium typography interface**.
+## Run locally in Windows PowerShell
 
-![MedMentor](https://img.shields.io/badge/MedMentor-AI%20Clinical%20Tutor-blue) ![FHIR](https://img.shields.io/badge/FHIR-R4-green) ![MCP](https://img.shields.io/badge/MCP-Enabled-orange) ![Sarvam AI](https://img.shields.io/badge/Sarvam%20AI-TTS-red) ![Groq AI](https://img.shields.io/badge/Groq%20AI-FREE-brightgreen) ![Hackathon](https://img.shields.io/badge/Agents%20Assemble-Hackathon%202026-purple)
+Use Python 3.12 and run these commands from the project root. For a new environment,
+create the virtual environment and install the requirements once.
 
----
+```powershell
+python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt
+```
 
-## 🎯 The Problem
+### Private setup
 
-Every day in India and worldwide:
-- A patient visits **3 different doctors**
-- Each doctor prescribes different medicines
-- **Nobody checks if they are safe together**
-- Patients suffer from dangerous drug-drug interactions ⚠️
+Run this manually in a private interactive terminal. Choose a new administrator
+name and a unique, new password (at least 12 characters, at most 72 UTF-8 bytes).
+Input is hidden for both password prompts.
 
-Medical students learn from **textbooks** — but real doctors think from **patient cases**. There is a huge gap between theory and real-world clinical reasoning. **MedMentor bridges that gap.**
+```powershell
+.\venv\Scripts\python.exe -B .\setup_admin.py --rotate-keys
+```
 
----
+This replaces both signing keys and the administrator settings in the ignored
+local .env file while retaining unrelated settings. Restart after rotation.
+Existing tokens stop working. Student passwords are unchanged. Environment
+variables override the file, so remove stale overrides before testing. Never
+share the file or put secrets in shell commands. Store it outside synchronized
+folders or protect the local project directory from cloud synchronization.
 
-## 💡 What MedMentor Does
+### Start the web app
 
-| For Whom | What They Can Do |
+```powershell
+.\venv\Scripts\python.exe -B .\bridge.py
+```
+
+Open http://127.0.0.1:8000/ for students or http://127.0.0.1:8000/app/admin.html
+for the administrator. Verify a fresh login and logout. Use one local server
+process. A restart ends administrator sessions. Student sessions use SQLite
+and expire after 24 hours. The default database is medmentor.db in the project
+root. MEDMENTOR_DB_PATH can select a separate database before startup.
+
+The browser sends same-origin bearer tokens stored in sessionStorage. Scripts
+running on that origin can read them. Do not expose this local development setup
+publicly. College email screening checks the domain only. Account deactivation
+revokes the student's current sessions.
+
+### Offline tests
+
+```powershell
+.\venv\Scripts\python.exe -B -m unittest -v test_security
+```
+
+The tests use temporary configuration, synthetic accounts and simulated services.
+They require Git and the Python dependencies. No real service keys are needed.
+
+## Clinical tools
+
+FastAPI serves the browser and uses clinical.py directly. The optional standard
+input/output MCP server in server.py shares the same functions. It runs separately
+and has no browser connection indicator.
+
+| Tool | Behavior |
 |---|---|
-| 🎓 **Medical Students** | Practice clinical reasoning with real patient cases and Socratic quizzes |
-| 👴 **Common People** | Understand their medicines and health conditions in English, Hindi, or Kannada |
-| 👩‍⚕️ **Doctors & Nurses** | Run quick, intelligent drug interaction checks on the go |
-| 🏫 **Medical Colleges** | Integrate as an AI-powered teaching assistant for MBBS students |
+| get_patient_case | Looks up exactly the selected public HAPI FHIR R4 sandbox ID |
+| get_lab_results | Displays returned measurements for the selected ID |
+| get_drug_interactions | Always unavailable, with no warnings or clearance |
+| get_clinical_question | Provides a general practice prompt by difficulty |
 
----
+Missing results and service outages do not load demonstration records.
+The health endpoint reports the local process status only.
 
-## 🚀 New Features in v6.0
+## Language and privacy
 
-### 🎙️ 1. Complete Indian Voice & Language Support
-MedMentor now supports complete voice-in and voice-out in **English 🇬🇧**, **Hindi 🇮🇳**, and **Kannada 🇮🇳**:
-- **Automatic Language Detection:** Unicode-based language detection dynamically checks if you speak/type in Hindi, Kannada, or English.
-- **Voice Typing:** Speak using the microphone button 🎤. It automatically detects your spoken Indian language and translates/sends it to the AI.
-- **Native Welcome Messages:** Custom, friendly, native welcome greetings automatically adjust based on your selected language.
-- **Local State Caching:** Saves your preferred language in `localStorage` as `mm_language` so it stays selected next time you load.
-
-### 🏆 2. Sarvam AI Text-to-Speech (TTS) Integration
-We integrated **Sarvam AI's Bulbul Model** (`bulbul:v2`) to provide industry-leading, natural-sounding voice output:
-- **Real Indian Voices:** Speaks with human-like Indian accentuation, including correct pronunciation of English medical words within Hindi/Kannada sentences (e.g. pronouncing "diabetes" or "paracetamol" perfectly).
-- **3-Layer Speech Fallback System:**
-  1. **Layer 1: Sarvam AI** (Primary) — High-quality, natural Indian voice synthesis.
-  2. **Layer 2: Google Translate TTS** (Fallback 1) — Smooth, zero-cost online audio fallback.
-  3. **Layer 3: Web Speech API** (Fallback 2) — Offline browser native speech synthesis.
-
-### ⚡ 3. 66% Token Savings with Google Translate Hybrid
-To prevent Groq API rate limits and conserve tokens, translation is decoupled from the LLM:
-- **Before:** 3 expensive Groq LLM API calls per message (translate in → generate response → translate out).
-- **Now:** Google Translate is used for inputs and outputs (free & instant), leaving Groq to focus **solely** on generating the clinical explanation. This reduces Groq token consumption by **66%**!
+Select English, Hindi or Kannada. Browser speech recognition depends on browser
+support and microphone permission. English chat uses Groq. Hindi and Kannada
+may also use Google translation. Speech output may use Sarvam, Google audio or
+the browser. Questions, case context and speech can leave the computer. The
+configured Groq and Sarvam models may be unavailable on current accounts.
+Check compatibility before relying on either service. GROQ_API_KEY and
+SARVAM_API_KEY are optional local provider settings. Never commit their values.
 
 ### 🎨 4. Claude-Style Premium Chat UI
 Upgraded typography and reading layout inspired by Anthropic's Claude:
@@ -61,110 +92,6 @@ Upgraded typography and reading layout inspired by Anthropic's Claude:
 - **Micro-Animations:** Sleek transitions, pulsing record indicator, and bouncing thinking dots.
 
 ---
-
-## 🏗️ Multilingual Architecture
-
-```
-                       🎙️ Voice Input (hi-IN / kn-IN)
-                                    ↓
-                       🌐 Web Speech API Recognition
-                                    ↓
-                       📝 Hindi/Kannada Input Text
-                                    ↓
-                  🌐 Google Translate (FREE Translate)
-                                    ↓
-                       📝 English Medical Question
-                                    ↓
-                        🧠 Groq AI Llama-3 API
-                                    ↓
-                       📝 English Medical Answer
-                                    ↓
-                  🌐 Google Translate (FREE Translate)
-                                    ↓
-                  📝 Hindi/Kannada Medical Explanation
-                                    ↓
-                    🔊 Sarvam AI Bulbul TTS (hi / kn)
-                                    ↓
-                        🎧 Real Indian Voice Out
-```
-
----
-
-## 🛠️ Tech Stack
-
-| Technology | Purpose |
-|---|---|
-| **MCP** (Model Context Protocol) | Connects AI to live hospital data |
-| **FHIR R4 Standard** | Real hospital patient data schema (demographics, meds, labs) |
-| **Sarvam AI API** | High-fidelity Indian Text-to-Speech (`hi-IN` & `kn-IN`) |
-| **Deep Translator** | Free, fast Google Translate pipeline |
-| **Groq AI (Llama 3.3 70B)** | Clinical tutor intelligence and Socratic quiz engine |
-| **FastAPI / Uvicorn** | HTTP server bridge |
-| **RxNorm API (NIH)** | Live drug-drug interaction checker |
-| **Web Speech API** | Browser-native Speech-to-Text |
-
----
-
-## 🚀 Getting Started
-
-### Step 1 — Clone the Repository
-```bash
-git clone https://github.com/Rohanindia/medmentor.git
-cd medmentor
-```
-
-### Step 2 — Set Up Python Virtual Environment
-```bash
-python -m venv venv
-venv\Scripts\activate   # On Windows
-source venv/bin/activate # On Unix/macOS
-```
-
-### Step 3 — Install Dependencies
-```bash
-pip install -r requirements.txt
-```
-
-### Step 4 — Configure Keys
-Create a `.env` file in the root folder:
-```ini
-GROQ_API_KEY=your_groq_key_here
-SARVAM_API_KEY=your_sarvam_key_here
-```
-> Get your free Groq API key at [console.groq.com](https://console.groq.com) and your Sarvam key at [dashboard.sarvam.ai](https://dashboard.sarvam.ai).
-
-### Step 5 — Run MedMentor
-```bash
-python bridge.py
-```
-
-### Step 6 — Open in Browser
-Open **Chrome or Edge** (required for microphone support):
-```
-http://localhost:8000/app
-```
-
----
-
-## 🔧 MCP Tools
-
-| Tool Name | Description | Source |
-|---|---|---|
-| `get_patient_case` | Fetch patient demographics, conditions, medications | Live HAPI FHIR R4 |
-| `get_lab_results` | Fetch recent blood tests, vitals, and diagnostics | Live HAPI FHIR R4 |
-| `get_drug_interactions` | Find clinical drug-drug interactions | RxNorm Database (NIH) |
-| `get_clinical_question` | Generate custom Socratic quiz questions | Groq LLM |
-
----
-
-## 👨‍💻 Developer
-
-**Rohan** — Student Developer from India 🇮🇳
-
-> Building MedMentor to make healthcare education free, accessible, and inclusive for everyone in their mother tongue. 🩺
-
----
-
 ## 📄 License
 
 MIT License — Free to use, modify, and share.

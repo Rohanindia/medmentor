@@ -1,76 +1,38 @@
-"""
-MedMentor Admin System
-======================
-Handles admin authentication and dashboard operations.
-Separate from student auth — uses its own JWT secret.
-
-Credentials (hardcoded):
-  username : Rohan
-  password : HareKrishna
-"""
-
+"""Administrator login and dashboard operations."""
+import secrets
 import sqlite3
-import jwt
-import os
-from datetime import datetime, timedelta, timezone
+import time
 
-# ── Config ────────────────────────────────────────────────────────────────────
-ADMIN_USERNAME      = "Rohan"
-ADMIN_PASSWORD      = "HareKrishna"
-ADMIN_SECRET_KEY    = os.environ.get("ADMIN_JWT_SECRET", "medmentor_super_secret_key_2026!!")
-SECRET_KEY          = ADMIN_SECRET_KEY
-ADMIN_TOKEN_EXPIRY  = 12   # hours
-DB_PATH             = "medmentor.db"
+import bcrypt
+from security import LIFETIMES, issue_token
 
 
-# ── Admin JWT ─────────────────────────────────────────────────────────────────
-def generate_admin_token() -> str:
-    """Generate a short-lived admin JWT (separate from student tokens)."""
-    payload = {
-        "role"     : "admin",
-        "username" : ADMIN_USERNAME,
-        "exp"      : datetime.now(timezone.utc) + timedelta(hours=ADMIN_TOKEN_EXPIRY),
-    }
-    return jwt.encode(payload, ADMIN_SECRET_KEY, algorithm="HS256")
-
-
-def verify_admin_token(token: str) -> dict | None:
-    """
-    Verify admin JWT token.
-    Returns decoded payload dict, or None if invalid / expired.
-    """
+def admin_login(settings, username, password):
     try:
-        payload = jwt.decode(token, ADMIN_SECRET_KEY, algorithms=["HS256"])
-        if payload.get("role") != "admin":
-            return None
-        return payload
-    except jwt.ExpiredSignatureError:
-        return None
-    except jwt.InvalidTokenError:
-        return None
+        valid = bcrypt.checkpw(password.encode(), settings.admin_hash.encode())
+    except ValueError:
+        valid = False
+    if not valid or username != settings.admin_name:
+        return {"success": False, "message": "Invalid login details."}
+    now = int(time.time())
+    for sid, expiry in list(settings.admins.items()):
+        if expiry <= now:
+            settings.admins.pop(sid, None)
+    sid = secrets.token_urlsafe(24)
+    settings.admins[sid] = now + LIFETIMES["admin"]
+    return {"success": True, "username": username,
+            "token": issue_token(settings, "admin", username, sid)}
 
 
-# ── Admin Login ───────────────────────────────────────────────────────────────
-def admin_login(username: str, password: str) -> dict:
-    """
-    Validate admin credentials (hardcoded).
-    Returns { success, token } on success or { success, message } on failure.
-    """
-    if username == ADMIN_USERNAME and password == ADMIN_PASSWORD:
-        token = generate_admin_token()
-        return {
-            "success"  : True,
-            "token"    : token,
-            "username" : ADMIN_USERNAME,
-            "message"  : "Admin login successful",
-        }
-    return {"success": False, "message": "Invalid admin credentials"}
+def _end_sessions(conn, student_id):
+    conn.execute("UPDATE sessions SET is_active=0,logout_at=CURRENT_TIMESTAMP "
+                 "WHERE student_id=? AND is_active=1", (student_id,))
 
 
 # ── DB Helper ─────────────────────────────────────────────────────────────────
-def _get_conn():
+def _get_conn(db):
     """Return a SQLite connection with row_factory for dict-like rows."""
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(db)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -91,12 +53,12 @@ def _ensure_drug_check_table(conn):
 
 
 # ── Student Queries ───────────────────────────────────────────────────────────
-def get_all_students() -> list[dict]:
+def get_all_students(db) -> list[dict]:
     """Return all students with full details (password excluded)."""
-    conn = _get_conn()
+    conn = _get_conn(db)
     try:
         rows = conn.execute("""
-            SELECT id, full_name, email, college, course,
+            SELECT id, full_name, email, college, course, tier,
                    created_at, is_active
             FROM students
             ORDER BY id DESC
@@ -106,12 +68,12 @@ def get_all_students() -> list[dict]:
         conn.close()
 
 
-def toggle_student_active(student_id: int) -> dict:
+def toggle_student_active(db, student_id: int) -> dict:
     """
     Flip the is_active flag for a student.
     Returns { success, is_active, message }.
     """
-    conn = _get_conn()
+    conn = _get_conn(db)
     try:
         row = conn.execute(
             "SELECT is_active FROM students WHERE id=?", (student_id,)
@@ -123,6 +85,8 @@ def toggle_student_active(student_id: int) -> dict:
         conn.execute(
             "UPDATE students SET is_active=? WHERE id=?", (new_status, student_id)
         )
+        if not new_status:
+            _end_sessions(conn, student_id)
         conn.commit()
         label = "activated" if new_status else "deactivated"
         return {"success": True, "is_active": bool(new_status),
@@ -131,9 +95,9 @@ def toggle_student_active(student_id: int) -> dict:
         conn.close()
 
 
-def delete_student(student_id: int) -> dict:
+def delete_student(db, student_id: int) -> dict:
     """Permanently delete a student record."""
-    conn = _get_conn()
+    conn = _get_conn(db)
     try:
         row = conn.execute(
             "SELECT id FROM students WHERE id=?", (student_id,)
@@ -141,6 +105,7 @@ def delete_student(student_id: int) -> dict:
         if not row:
             return {"success": False, "message": "Student not found"}
 
+        _end_sessions(conn, student_id)
         conn.execute("DELETE FROM students WHERE id=?", (student_id,))
         conn.commit()
         return {"success": True, "message": "Student deleted successfully"}
@@ -149,14 +114,14 @@ def delete_student(student_id: int) -> dict:
 
 
 # ── Stats ─────────────────────────────────────────────────────────────────────
-def get_admin_stats() -> dict:
+def get_admin_stats(db) -> dict:
     """
     Return aggregated dashboard statistics:
       - total, active, inactive student counts
       - registrations today and this calendar week
       - total drug interaction checks (if table exists)
     """
-    conn = _get_conn()
+    conn = _get_conn(db)
     try:
         # Student counts
         total    = conn.execute("SELECT COUNT(*) FROM students").fetchone()[0]
@@ -189,9 +154,9 @@ def get_admin_stats() -> dict:
         conn.close()
 
 
-def get_drug_checks() -> list[dict]:
+def get_drug_checks(db) -> list[dict]:
     """Return all drug interaction check records."""
-    conn = _get_conn()
+    conn = _get_conn(db)
     try:
         _ensure_drug_check_table(conn)
         rows = conn.execute(
