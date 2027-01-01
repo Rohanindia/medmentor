@@ -41,6 +41,8 @@ ALLOWED_COURSES = [
 
 def init_db(db):
     with connection(db) as conn:
+        # Keep schema inspection and any required upgrades in one transaction.
+        conn.execute("BEGIN IMMEDIATE")
         cursor = conn.cursor()
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS students (
@@ -72,11 +74,17 @@ def init_db(db):
         conn.execute("""
             CREATE TABLE IF NOT EXISTS terms_acceptance (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
+                student_id INTEGER NOT NULL,
                 email TEXT NOT NULL,
                 accepted_at TEXT NOT NULL,
                 ip_address TEXT
             )
         """)
+        if "student_id" not in {row["name"] for row in conn.execute("PRAGMA table_info(terms_acceptance)")}:
+            # Email alone cannot identify the accepting account after deletion.
+            # Keep those records intact and leave their owner NULL permanently.
+            conn.execute("ALTER TABLE terms_acceptance ADD COLUMN student_id INTEGER")
+        conn.execute("CREATE INDEX IF NOT EXISTS terms_by_student ON terms_acceptance(student_id)")
 
 
 def _start_session(conn, settings, row):
@@ -155,7 +163,7 @@ def active_student(db, claims):
         row = conn.execute("""
             SELECT s.id, s.email, s.full_name AS name, s.course, s.college, s.tier,
                    a.id AS session_id,
-                   EXISTS(SELECT 1 FROM terms_acceptance t WHERE t.email=s.email) AS accepted
+                   EXISTS(SELECT 1 FROM terms_acceptance t WHERE t.student_id=s.id) AS accepted
               FROM students s JOIN sessions a ON a.student_id=s.id
              WHERE s.id=? AND a.id=? AND a.is_active=1 AND a.logout_at IS NULL AND s.is_active=1
         """, (int(claims["sub"]), claims["sid"])).fetchone()

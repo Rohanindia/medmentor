@@ -1,0 +1,59 @@
+name: MedMentor tests
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    name: Python and JavaScript
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - name: Verify clean install and run tests
+        run: python tools/day2.py
+      - name: Save coverage for the main branch upload
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Rohanindia/medmentor'
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-xml
+          path: ./coverage.xml
+          if-no-files-found: error
+          retention-days: 7
+
+  coverage-upload:
+    name: Upload coverage to Codecov
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'Rohanindia/medmentor'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: coverage-xml
+      - name: Upload the verified XML report via OIDC
+        uses: codecov/codecov-action@v5
+        with:
+          use_oidc: true
+          files: ./coverage.xml
+          disable_search: true
+          fail_ci_if_error: true

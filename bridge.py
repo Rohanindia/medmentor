@@ -1,5 +1,8 @@
 from contextlib import asynccontextmanager
+import base64
+import io
 import logging
+import wave
 
 import httpx
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
@@ -188,8 +191,10 @@ def accept_terms(req: TermsRequest | None = None, student=Depends(require_studen
     if req and req.email is not None and req.email.strip().lower() != student["email"]:
         raise HTTPException(403, "Account mismatch.")
     with connection(settings.db) as conn:
-        conn.execute("INSERT INTO terms_acceptance (email, accepted_at) VALUES (?, CURRENT_TIMESTAMP)",
-                     (student["email"],))
+        conn.execute(
+            "INSERT INTO terms_acceptance (student_id, email, accepted_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+            (student["id"], student["email"]),
+        )
     return {"status": "recorded"}
 
 
@@ -294,6 +299,21 @@ async def voice_detect_language(req: DetectLanguageRequest, student=Depends(requ
     }
 
 
+def _speech_audio(payload) -> str:
+    """Validate the single WAV returned for our single text input."""
+    audios = payload.get("audios") if isinstance(payload, dict) else None
+    if not isinstance(audios, list) or len(audios) != 1 or not isinstance(audios[0], str):
+        raise ValueError("Invalid speech response")
+    audio = audios[0]
+    raw = base64.b64decode(audio, validate=True)
+    with wave.open(io.BytesIO(raw), "rb") as stream:
+        frames = stream.getnframes()
+        size = frames * stream.getnchannels() * stream.getsampwidth()
+        if not frames or not stream.getframerate() or len(stream.readframes(frames)) != size:
+            raise ValueError("Incomplete speech audio")
+    return audio
+
+
 @app.post("/voice/tts")
 async def voice_tts(req: TTSRequest, student=Depends(require_student), settings=Depends(config)):
     if not settings.sarvam_key:
@@ -337,9 +357,7 @@ async def voice_tts(req: TTSRequest, student=Depends(require_student), settings=
                 }
             )
             if r.status_code == 200:
-                data   = r.json()
-                # Sarvam returns base64-encoded WAV in audios[0]
-                audio  = data.get("audios", [""])[0]
+                audio = _speech_audio(r.json())
                 return {
                     "success" : True,
                     "audio"   : audio,        # base64 WAV string

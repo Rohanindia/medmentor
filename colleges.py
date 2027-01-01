@@ -2,6 +2,7 @@
 MedMentor — Verified Indian Medical College Database
 Only NMC/MCI approved reputed colleges allowed
 """
+import re
 
 # ── TIER 1 — Central Government / AIIMS ──────────────────────────────────
 TIER_1_COLLEGES = {
@@ -113,14 +114,24 @@ BLOCKED_DOMAINS = [
     "msn.com", "aol.com"
 ]
 
-# ── Main validation function ──────────────────────────────────────────────
+# Accept unquoted mailbox names, including tags and dot-separated initials.
+_MAILBOX_ATOM = re.compile(r"[a-zA-Z0-9!#$%&'*+/=?^_`{|}~-]+")
+_DOMAIN_LABEL = re.compile(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?")
+
+
 def validate_college_email(email: str) -> dict:
     """
     Validates if email belongs to a verified medical college.
     Returns: {valid, college, tier, reason}
     """
-    email  = email.lower().strip()
-    domain = email.split("@")[-1] if "@" in email else ""
+    address = email.strip(" ")
+    local, _, domain = address.partition("@")
+    if (len(address) > 254 or len(local) > 64 or "." not in domain
+            or not all(_MAILBOX_ATOM.fullmatch(atom) for atom in local.split("."))
+            or not all(_DOMAIN_LABEL.fullmatch(label) for label in domain.split("."))):
+        return {"valid": False, "college": None, "tier": None,
+                "reason": "Enter a valid college email address."}
+    domain = domain.lower()
 
     # Block personal emails
     if domain in BLOCKED_DOMAINS:

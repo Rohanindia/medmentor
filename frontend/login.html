@@ -1011,22 +1011,9 @@
                     input.className = 'input error';
                 }
             } catch (e) {
-                // Fallback to basic check
-                const domain = email.split('@')[1] || '';
-                const personal = ['gmail.com', 'yahoo.com', 'hotmail.com', 'outlook.com', 'rediffmail.com', 'icloud.com'];
-                if (personal.includes(domain)) {
-                    hint.className = 'email-hint invalid';
-                    hint.textContent = '❌ Personal emails not allowed. Use college email.';
-                    input.className = 'input error';
-                } else if (domain.endsWith('.ac.in') || domain.endsWith('.edu') || domain.endsWith('.edu.in')) {
-                    hint.className = 'email-hint valid';
-                    hint.textContent = '✅ Valid college email';
-                    input.className = 'input success';
-                } else {
-                    hint.className = 'email-hint invalid';
-                    hint.textContent = '❌ Must be a .ac.in or .edu college email';
-                    input.className = 'input error';
-                }
+                hint.className = 'email-hint';
+                hint.textContent = 'Could not verify the address. Please retry.';
+                input.className = 'input';
             }
         }
         async function handleLogin(e) {

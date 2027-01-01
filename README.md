@@ -1,6 +1,9 @@
 # 🏥 MedMentor — AI Clinical Tutor
 
-MedMentor is a local clinical reasoning tutor for medical students. This Day 1 web
+[![MedMentor tests](https://github.com/Rohanindia/medmentor/actions/workflows/medmentor-tests.yml/badge.svg?branch=main&event=push)](https://github.com/Rohanindia/medmentor/actions/workflows/medmentor-tests.yml)
+[![Codecov](https://codecov.io/gh/Rohanindia/medmentor/branch/main/graph/badge.svg)](https://app.codecov.io/gh/Rohanindia/medmentor)
+
+MedMentor is a local clinical reasoning tutor for medical students. This web
 build is for education with fictional examples only. Use no identifiable patient
 information. Drug interaction checks are disabled. An unavailable lookup provides
 no clinical assessment.
@@ -8,11 +11,11 @@ no clinical assessment.
 ## Run locally in Windows PowerShell
 
 Use Python 3.12 and run these commands from the project root. For a new environment,
-create the virtual environment and install the requirements once.
+create the virtual environment and install the locked packages once.
 
 ```powershell
 python -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
+.\venv\Scripts\python.exe -m pip install --require-hashes --only-binary=:all: -r requirements.lock
 ```
 
 ### Private setup
@@ -46,10 +49,68 @@ root. MEDMENTOR_DB_PATH can select a separate database before startup.
 
 The browser sends same-origin bearer tokens stored in sessionStorage. Scripts
 running on that origin can read them. Do not expose this local development setup
-publicly. College email screening checks the domain only. Account deactivation
-revokes the student's current sessions.
+publicly. College email screening checks the mailbox syntax and academic domain.
+It does not verify mailbox ownership. Account deactivation revokes the student's
+current sessions.
 
-### Offline tests
+Terms acceptance is tied to the signed-in student's permanent account ID.
+On the next startup, an older database gains a nullable student ID column and
+an index in one transaction. Existing email-only entries remain intact for
+history. Students with only those entries must accept again, because the same
+address may have belonged to a deleted account.
+
+### Verify a clean install and run all tests
+
+Use Python 3.12, Git and Node.js 24. Run this from the repository root.
+No administrator setup or provider keys are required.
+
+```powershell
+.\venv\Scripts\python.exe -B .\tools\day2.py
+```
+
+The runner downloads public wheels as needed, checks their hashes in a fresh
+environment, runs `pip check` and verifies that all direct requirements are
+satisfied. It leaves the existing venv alone. The tests use a temporary project,
+synthetic accounts, temporary SQLite databases and mocked services. Expect 68
+Python tests covering security, packaging, dependencies, language handling,
+clinical tools, MCP and web routes. The Node.js regression runs as a separate
+check with a simulated DOM and HTTP responses. It does not launch a browser.
+
+### Read the coverage reports
+
+Both verification commands measure Python lines and branches with coverage.py.
+After the Python and Node.js checks pass, open `htmlcov/index.html` to inspect
+missed statements and branches by module. The terminal and HTML totals combine
+statements and branches. `coverage.xml` contains separate line and branch counts
+with repository-relative filenames. Both reports are ignored by Git.
+
+Coverage includes the nine Python application modules staged by `tools/day2.py`.
+Tests, tooling, the WhatsApp bot and frontend JavaScript are outside this metric.
+The Node.js regression runs separately.
+
+Pull requests and manual runs use read-only permissions. After a successful push
+to `main` in `Rohanindia/medmentor`, a separate job downloads that run's XML
+artifact and authenticates to Codecov through GitHub OIDC. Only that job can
+request an identity token. An upload error fails the workflow. No permanent
+upload secret is needed. The badges reflect published results on `main`.
+
+### Update dependencies
+
+Keep direct packages in `requirements.txt`. After changing them, run these commands
+one at a time. The first uses a separate installation of uv 0.13.15 and replaces
+`requirements.lock` only after all checks pass. The second verifies that lock in
+another clean environment.
+
+```powershell
+.\venv\Scripts\python.exe -B .\tools\day2.py --lock
+.\venv\Scripts\python.exe -B .\tools\day2.py
+```
+
+Review the lock diff alongside any changes to the direct dependencies. Include
+the lock with the GitHub Actions workflow, which runs the locked check on
+Ubuntu for pull requests to main, pushes to main and manual runs.
+
+### Run the security suite offline
 
 ```powershell
 .\venv\Scripts\python.exe -B -m unittest -v test_security
@@ -67,7 +128,7 @@ and has no browser connection indicator.
 | Tool | Behavior |
 |---|---|
 | get_patient_case | Looks up exactly the selected public HAPI FHIR R4 sandbox ID |
-| get_lab_results | Displays returned measurements for the selected ID |
+| get_lab_results | Requests up to 10 measurements by default. Set `max_results` to an integer from 1 to 50 to change the limit. |
 | get_drug_interactions | Always unavailable, with no warnings or clearance |
 | get_clinical_question | Provides a general practice prompt by difficulty |
 

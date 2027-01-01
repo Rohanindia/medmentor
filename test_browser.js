@@ -61,13 +61,25 @@ function page(name, sessionStorage = storage()) {
 
 async function run() {
   const login = page('login.html');
+  const fetch = login.ctx.fetch;
+  login.ctx.fetch = async () => { throw new Error('Offline'); };
+  const address = login.element('regEmail');
+  address.value='@synthetic.edu';
+  await login.ctx.checkEmail(address);
+  assert.equal(address.className,'input');
+  assert.match(login.element('emailHint').textContent,/retry/i);
+  login.ctx.fetch = fetch;
   login.element('loginEmail').value='test@synthetic.edu';
   login.element('loginPassword').value=randomUUID();
   await login.ctx.handleLogin({preventDefault(){}});
   assert.ok(login.sessionStorage.getItem('mm_token')===token);
+  // A stale tab flag cannot replace acceptance verified for this account.
+  login.sessionStorage.setItem('mm_terms_accepted','true');
   const {ctx,requests,element,sessionStorage} = page('index.html',login.sessionStorage);
   await tick();
+  assert.equal(element('termsModal').style.display,'flex');
   await ctx.acceptTerms();
+  assert.equal(element('termsModal').style.display,'none');
   assert.equal(await ctx.askGroq('test'),'Mock response');
   vm.runInContext("currentLanguage='hindi'",ctx);
   assert.equal(await ctx.askGroq('test'),'Mock response');

@@ -5,6 +5,7 @@ Groq is used ONLY for the AI medical response — translation uses a separate se
 """
 
 import re
+import unicodedata
 from deep_translator import GoogleTranslator
 
 # ── Language code mapping ─────────────────────────────────────────────────────
@@ -117,6 +118,53 @@ def preprocess_indian_medical_terms(text: str) -> str:
 
 
 # ── Google Translate Helpers ──────────────────────────────────────────────────
+# Keep headroom below deep-translator's exclusive 5,000-character limit.
+TRANSLATION_LIMIT = 4000
+_NONSPACE = re.compile(r"\S")
+
+
+def _translation_end(text: str, start: int) -> int:
+    """Prefer a sentence boundary, then a word boundary, then a bounded slice."""
+    end = start + TRANSLATION_LIMIT
+    if end >= len(text):
+        return len(text)
+    word_end = None
+    for i in range(end, start, -1):
+        if text[i].isspace():
+            if text[i - 1] in ".!?।॥":
+                return i
+            if word_end is None:
+                word_end = i
+    if word_end is not None:
+        return word_end
+
+    # Keep combining marks and Hindi/Kannada conjuncts with their base when
+    # possible. Even a single overlong sequence must make forward progress.
+    cut = end
+    while cut > start and (unicodedata.category(text[cut]).startswith("M")
+                           or text[cut] in "\u200c\u200d"
+                           or text[cut - 1] in "\u094d\u0ccd\u200c\u200d"):
+        cut -= 1
+    return cut if cut > start else end
+
+
+def _translate(text: str, source: str, target: str) -> str:
+    parts = []
+    offset = 0
+    while match := _NONSPACE.search(text, offset):
+        start = match.start()
+        parts.append(text[offset:start])  # Preserve separators outside the provider.
+        chunk = text[start:_translation_end(text, start)].rstrip()
+        try:
+            translated = GoogleTranslator(source=source, target=target).translate(chunk)
+            parts.append(translated if translated and translated.strip() else chunk)
+        except Exception:
+            parts.append(chunk)
+        offset = start + len(chunk)
+    parts.append(text[offset:])
+    return "".join(parts)
+
+
 def translate_to_english(text: str, source_lang: str) -> str:
     """
     Translate Hindi or Kannada text → English using Google Translate (FREE).
@@ -125,12 +173,7 @@ def translate_to_english(text: str, source_lang: str) -> str:
     if source_lang == "english" or not text.strip():
         return text
 
-    gt_code = LANG_CODES.get(source_lang, "auto")
-    try:
-        translated = GoogleTranslator(source=gt_code, target="en").translate(text)
-        return translated or text
-    except Exception:
-        return text
+    return _translate(text, LANG_CODES.get(source_lang, "auto"), "en")
 
 
 def translate_to_language(text: str, target_lang: str) -> str:
@@ -145,35 +188,7 @@ def translate_to_language(text: str, target_lang: str) -> str:
     if not gt_code:
         return text
 
-    try:
-        # Google Translate has a ~5000 char limit per call — split if needed
-        if len(text) <= 4500:
-            translated = GoogleTranslator(source="en", target=gt_code).translate(text)
-            return translated or text
-
-        # Split on sentence boundaries and translate in chunks
-        sentences  = re.split(r'(?<=[.!?])\s+', text)
-        chunks, current = [], ""
-        for s in sentences:
-            if len(current) + len(s) < 4000:
-                current += s + " "
-            else:
-                chunks.append(current.strip())
-                current = s + " "
-        if current.strip():
-            chunks.append(current.strip())
-
-        parts = []
-        for chunk in chunks:
-            try:
-                t = GoogleTranslator(source="en", target=gt_code).translate(chunk)
-                parts.append(t or chunk)
-            except Exception:
-                parts.append(chunk)
-        return " ".join(parts)
-
-    except Exception:
-        return text
+    return _translate(text, "en", gt_code)
 
 
 # ── Main Multilingual Response Pipeline ───────────────────────────────────────

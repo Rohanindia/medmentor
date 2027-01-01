@@ -4,6 +4,8 @@ import re
 import httpx
 
 FHIR_BASE = "https://hapi.fhir.org/baseR4"
+DEFAULT_LAB_RESULTS = 10
+MAX_LAB_RESULTS = 50
 DRUG_UNAVAILABLE = "Drug interaction checking is unavailable. No interaction assessment was performed."
 
 
@@ -78,7 +80,8 @@ async def _labs(client, pid, count):
         labs.append(f"  • {_label(obs.get('code'))}: {value['value']} {value.get('unit', '')} {date}")
     if not labs:
         return unavailable("No laboratory measurements returned for this patient.")
-    return {"available": True, "result": "**Lab Results (FHIR sandbox)**\n" + "\n".join(labs)}
+    # Enforce the requested limit even if the provider ignores _count.
+    return {"available": True, "result": "**Lab Results (FHIR sandbox)**\n" + "\n".join(labs[:count])}
 
 
 async def run_tool(name, arguments):
@@ -103,7 +106,7 @@ async def run_tool(name, arguments):
         async with httpx.AsyncClient(timeout=8) as client:
             if name == "get_patient_case":
                 return await _patient(client, pid)
-            count = max(1, min(50, int(arguments.get("max_results", 8))))
+            count = max(1, min(MAX_LAB_RESULTS, int(arguments.get("max_results", DEFAULT_LAB_RESULTS))))
             return await _labs(client, pid, count)
     except httpx.HTTPStatusError as error:
         if error.response.status_code == 404 and name == "get_patient_case":
