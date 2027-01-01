@@ -16,7 +16,7 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp import types
 
-from clinical import run_tool
+from clinical import DEFAULT_LAB_RESULTS, MAX_LAB_RESULTS, run_tool
 
 app = Server("medmentor-mcp")
 
@@ -58,8 +58,10 @@ async def list_tools() -> list[types.Tool]:
                     },
                     "max_results": {
                         "type": "integer",
-                        "description": "Maximum number of lab results to return (default 10)",
-                        "default": 10
+                        "description": f"Maximum number of lab results to request (default {DEFAULT_LAB_RESULTS})",
+                        "default": DEFAULT_LAB_RESULTS,
+                        "minimum": 1,
+                        "maximum": MAX_LAB_RESULTS,
                     }
                 },
                 "required": ["patient_id"]

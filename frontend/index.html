@@ -630,7 +630,7 @@ function showLanguageWelcome(lang) {
     const data = await response.json();
     if (!data.valid) return signInAgain();
     const student = data.student;
-    if (!sessionStorage.getItem('mm_terms_accepted')) {
+    if (!student.accepted || !sessionStorage.getItem('mm_terms_accepted')) {
       document.getElementById('termsModal').style.display = 'flex';
     }
     const nameEl   = document.getElementById('sidebarUserName');
