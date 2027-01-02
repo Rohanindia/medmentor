@@ -63,7 +63,7 @@ class WebTests(unittest.TestCase):
         self.network.reset_mock()
         self.network.side_effect = AssertionError("Unexpected network")
         with patch.object(self.security.Settings, "load", return_value=self.cfg):
-            self.client = self.enterContext(TestClient(self.app))
+            self.client = self.enterContext(TestClient(self.app, headers={"X-MedMentor-Client": "api"}))
         self.student = self.register()
         self.h = bearer(self.student["token"])
 

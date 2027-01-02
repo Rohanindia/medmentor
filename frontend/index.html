@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-theme="dark" style="visibility:hidden">
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
@@ -534,11 +534,11 @@ async function acceptTerms() {
     sessionStorage.setItem('mm_terms_accepted', 'true');
     document.getElementById('termsModal').style.display = 'none';
   } catch {
-    alert('Could not record acceptance. Please retry.');
+    if (!sessionEnded()) alert('Could not record acceptance. Please retry.');
   }
 }
 
-function declineTerms() { return endSession(); }
+function declineTerms() { return logoutSession(); }
 
 // ── Theme Toggle ───────────────────────────────────────────────────────
 const THEME_KEY    = 'medmentor-theme';
@@ -620,27 +620,18 @@ function showLanguageWelcome(lang) {
   const saved = localStorage.getItem(LANGUAGE_KEY) || 'english';
   currentLanguage = saved;
   // Apply after DOM is ready
-  setTimeout(() => applyLanguageUI(saved), 0);
+  sessionTimeout(() => applyLanguageUI(saved), 0);
 })();
 
 // ── Auth Gate + User Info ─────────────────────────────────────────────────
-(async function() {
-  try {
-    const response = await studentFetch('/auth/verify');
-    const data = await response.json();
-    if (!data.valid) return signInAgain();
-    const student = data.student;
-    if (!student.accepted || !sessionStorage.getItem('mm_terms_accepted')) {
-      document.getElementById('termsModal').style.display = 'flex';
-    }
-    const nameEl   = document.getElementById('sidebarUserName');
-    const courseEl = document.getElementById('sidebarUserCourse');
-    if (nameEl)   nameEl.textContent   = student.name   || 'Student';
-    if (courseEl) courseEl.textContent = student.course || 'Medical Student';
-  } catch {
-    signInAgain();
+function showStudent({student}) {
+  if (!student.accepted || !sessionStorage.getItem('mm_terms_accepted')) {
+    document.getElementById('termsModal').style.display = 'flex';
   }
-})();
+  document.getElementById('sidebarUserName').textContent = student.name || 'Student';
+  document.getElementById('sidebarUserCourse').textContent = student.course || 'Medical Student';
+  _checkSarvam();
+}
 
 // ── State ──────────────────────────────────────────────────────────────
 const state = {
@@ -656,7 +647,7 @@ async function askGroq(message) {
   try {
     const lang = currentLanguage || 'english';
     const endpoint = (lang === 'hindi' || lang === 'kannada') ? '/voice/chat' : '/chat';
-    const res = await studentFetch(endpoint, {
+    const data = await studentFetch(endpoint, {
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({
@@ -668,23 +659,19 @@ async function askGroq(message) {
       }),
       signal: AbortSignal.timeout(45000)
     });
-    if (res.ok) {
-      const data = await res.json();
-      return data.response || 'Tutor service unavailable.';
-    }
+    return data.response || 'Tutor service unavailable.';
   } catch {}
   return 'Tutor service unavailable.';
 }
 
 async function callTool(toolName, args) {
   try {
-    const res = await studentFetch('/tool', {
+    return await studentFetch('/tool', {
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({ tool: toolName, arguments: args }),
       signal : AbortSignal.timeout(10000)
     });
-    return await res.json();
   } catch {
     return {available:false, result:'Clinical lookup unavailable. No results returned.'};
   }
@@ -728,6 +715,7 @@ async function runTutor(msg) {
   }
 
   await sleep(400);
+  if (sessionEnded()) return;
   removeToolIndicator();
 
   if (toolResult) {
@@ -735,9 +723,10 @@ async function runTutor(msg) {
     toolResult = toolResult.result;
     if (toolName === 'get_patient_case') state.patientSummary = toolResult;
     const formatted = formatTool(toolResult);
-    setTimeout(async () => {
+    sessionTimeout(async () => {
       addTyping();
       const explanation = await askGroq(`The educational tool returned:\n${toolResult}\n\nExplain this in simple language and ask one follow-up question.`);
+      if (sessionEnded()) return;
       removeTyping();
       addMsg('ai', explanation, true, true);
       state.history.push({ role:'ai', content: explanation });
@@ -893,6 +882,7 @@ function formatTool(result) {
 
 // ── Send ───────────────────────────────────────────────────────────────
 async function sendMessage() {
+  if (sessionEnded()) return;
   const input = document.getElementById('msgInput');
   const msg   = input.value.trim();
   if (!msg || state.loading) return;
@@ -905,12 +895,14 @@ async function sendMessage() {
   addTyping();
   try {
     const response = await runTutor(msg);
+    if (sessionEnded()) return;
     removeTyping();
     const isAI = !response.includes('• ') && !response.includes('**Patient');
     addMsg('ai', response, true, isAI);
     state.history.push({ role:'user', content:msg });
     state.history.push({ role:'ai',  content:response });
   } catch(e) {
+    if (sessionEnded()) return;
     removeTyping();
     addMsg('ai','⚠️ Something went wrong. Make sure bridge.py is running!', true);
   }
@@ -931,7 +923,9 @@ async function loadPatient() {
   addMsg('user', `Load patient: ${state.patientId} (${state.difficulty})`);
   addTyping(); showToolIndicator('get_patient_case');
   await sleep(500); removeToolIndicator();
+  if (sessionEnded()) return;
   const lookup = await callTool('get_patient_case', { patient_id: state.patientId });
+  if (sessionEnded()) return;
   if (!lookup.available) {
     removeTyping();
     addMsg('ai', lookup.result || 'Patient lookup unavailable.');
@@ -942,9 +936,10 @@ async function loadPatient() {
   state.patientSummary = result;
   removeTyping();
   addMsg('ai', formatTool(result), true);
-  setTimeout(async () => {
+  sessionTimeout(async () => {
     addTyping();
     const exp = await askGroq(`Patient loaded:\n${result}\n\nGreet the student warmly, summarize this patient simply, and ask what to investigate first.`);
+    if (sessionEnded()) return;
     removeTyping();
     addMsg('ai', exp, true, true);
   }, 700);
@@ -978,13 +973,35 @@ function clearChat() {
 }
 
 // ── Logout ─────────────────────────────────────────────────────────────────
-function handleLogout() { return endSession(); }
+function handleLogout() { return logoutSession(); }
+
+function clearStudentState() {
+  state.history.length = 0;
+  state.patientId = '';
+  state.patientSummary = null;
+  state.loading = false;
+  _sarvamReady = null;
+  if (recognition) {
+    recognition.onstart = recognition.onresult = recognition.onend = recognition.onerror = null;
+    try { recognition.abort(); } catch { /* Already stopped. */ }
+    recognition = null;
+  }
+  isRecording = false;
+  window.speechSynthesis?.cancel();
+  for (const audio of playingAudio) {
+    audio.onended = audio.onerror = null;
+    audio.pause();
+    if (audio.src.startsWith('blob:')) URL.revokeObjectURL(audio.src);
+    audio.removeAttribute('src');
+    audio.load();
+  }
+  playingAudio.clear();
+}
 
 // ── Voice Recording (Web Speech API) ──────────────────────────────────────
 let recognition   = null;
 let isRecording   = false;
-let speechSynth   = window.speechSynthesis || null;
-let currentUtter  = null;
+const playingAudio = new Set();
 
 function toggleRecording() {
   if (isRecording) {
@@ -1022,6 +1039,7 @@ function startRecording() {
   };
 
   recognition.onresult = (event) => {
+    if (sessionEnded()) return;
     let transcript = '';
     for (let i = event.resultIndex; i < event.results.length; i++) {
       transcript += event.results[i][0].transcript;
@@ -1034,15 +1052,17 @@ function startRecording() {
   };
 
   recognition.onend = () => {
+    if (sessionEnded()) return;
     stopRecording();
     // Auto-send if there's content
     const input = document.getElementById('msgInput');
     if (input && input.value.trim()) {
-      setTimeout(() => sendMessage(), 300);
+      sessionTimeout(sendMessage, 300);
     }
   };
 
   recognition.onerror = (event) => {
+    if (sessionEnded()) return;
     stopRecording();
     if (event.error !== 'no-speech') {
       addMsg('ai', `⚠️ Voice recognition error: ${event.error}. Try again! 🎤`, true);
@@ -1074,11 +1094,10 @@ let _sarvamReady = null;   // null = unchecked, true/false after first check
 async function _checkSarvam() {
   if (_sarvamReady !== null) return _sarvamReady;
   try {
-    const r = await studentFetch('/voice/tts/status');
-    const d = await r.json();
+    const d = await studentFetch('/voice/tts/status');
     _sarvamReady = d.sarvam_configured === true;
   } catch(e) {
-    _sarvamReady = false;
+    if (!sessionEnded()) _sarvamReady = false;
   }
   return _sarvamReady;
 }
@@ -1086,13 +1105,11 @@ async function _checkSarvam() {
 // ── Sarvam AI TTS (Primary — real Indian voice) ────────────────────────────
 async function _speakWithSarvam(text, language, btn2) {
   try {
-    const res = await studentFetch('/voice/tts', {
+    const data = await studentFetch('/voice/tts', {
       method : 'POST',
       headers: { 'Content-Type': 'application/json' },
       body   : JSON.stringify({ text: text.slice(0, 500), language })
     });
-    const data = await res.json();
-
     if (data.success && data.audio) {
       // Decode base64 WAV and play it
       const byteChars = atob(data.audio);
@@ -1101,17 +1118,16 @@ async function _speakWithSarvam(text, language, btn2) {
       const blob = new Blob([bytes], { type: 'audio/wav' });
       const url  = URL.createObjectURL(blob);
       const audio = new Audio(url);
+      playingAudio.add(audio);
       audio.playbackRate = 0.95;
       if (btn2) btn2.classList.add('speaking');
-      audio.onended = () => {
+      audio.onended = audio.onerror = () => {
+        playingAudio.delete(audio);
         URL.revokeObjectURL(url);
         if (btn2) btn2.classList.remove('speaking');
       };
-      audio.onerror = () => {
-        URL.revokeObjectURL(url);
-        if (btn2) btn2.classList.remove('speaking');
-      };
-      await audio.play();
+      try { await audio.play(); }
+      catch { audio.onerror?.(); return false; }
       return true;   // success
     }
     return false;
@@ -1129,6 +1145,7 @@ function _speakWithGoogleTTS(text, langCode, btn2) {
 
   let idx = 0;
   function playNext() {
+    if (sessionEnded()) return;
     if (idx >= chunks.length) {
       if (btn2) btn2.classList.remove('speaking');
       return;
@@ -1136,10 +1153,12 @@ function _speakWithGoogleTTS(text, langCode, btn2) {
     const chunk = encodeURIComponent(chunks[idx++]);
     const src   = `https://translate.google.com/translate_tts?ie=UTF-8&tl=${langCode}&client=tw-ob&q=${chunk}`;
     const audio = new Audio(src);
+    playingAudio.add(audio);
     audio.playbackRate = 0.95;
-    audio.onended = playNext;
-    audio.onerror = playNext;
-    audio.play().catch(() => playNext());
+    audio.onended = audio.onerror = () => {
+      if (playingAudio.delete(audio)) playNext();
+    };
+    audio.play().catch(() => audio.onerror?.());
   }
   if (btn2) btn2.classList.add('speaking');
   playNext();
@@ -1188,21 +1207,28 @@ async function speakText(msgId, speechLang) {
   // ── Layer 1: Sarvam AI (best quality, real Indian voice) ──────────────
   if (isIndian) {
     const sarvamOk = await _checkSarvam();
+    if (sessionEnded()) return;
     if (sarvamOk) {
       const played = await _speakWithSarvam(text, lang, btn2);
-      if (played) return;   // success — done
+      if (played || sessionEnded()) return;
     }
   }
 
   // ── Layer 2: Google Translate TTS (good quality, free) ────────────────
   if (isIndian) {
-    if (sessionStorage.getItem('mm_token')) _speakWithGoogleTTS(text, speechLang.split('-')[0], btn2);
+    try {
+      await studentFetch('/auth/verify');
+      _speakWithGoogleTTS(text, speechLang.split('-')[0], btn2);
+    } catch {
+      // Do not send text for speech if the session has ended.
+    }
     return;
   }
 
   // ── Layer 3: Web Speech API (English or if above failed) ──────────────
   if (!window.speechSynthesis) { alert('TTS not supported in this browser.'); return; }
   const voices    = _voiceCache.length ? _voiceCache : await _loadVoices();
+  if (sessionEnded()) return;
   const bestVoice = _findBestVoice(voices, speechLang);
   const utterance = new SpeechSynthesisUtterance(text);
   utterance.lang  = speechLang || 'en-US';
@@ -1220,9 +1246,7 @@ if (window.speechSynthesis) {
   });
   speechSynthesis.getVoices();
 }
-// Check Sarvam status silently on load
-_checkSarvam();
-
+watchSession(showStudent, clearStudentState);
 </script>
 </body>
 </html>

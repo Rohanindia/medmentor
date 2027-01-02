@@ -54,9 +54,10 @@ cov.set_option("run:relative_files", True)
 with cov.collect():
     suite = unittest.defaultTestLoader.discover(".", pattern="test*.py")
     result = unittest.TextTestRunner(verbosity=2).run(suite)
-if not result.wasSuccessful() or result.testsRun < 68 or result.skipped:
-    sys.exit("Expected at least 68 passing Python tests and no skips.")
-cov.report(show_missing=True, precision=2)
+if not result.wasSuccessful() or result.testsRun < 78 or result.skipped:
+    sys.exit("Expected at least 78 passing Python tests and no skips.")
+if cov.report(show_missing=True, precision=2) < 95:
+    sys.exit("Combined Python coverage is below 95%.")
 cov.xml_report(outfile="coverage.xml")
 cov.html_report(directory="htmlcov")
 """
