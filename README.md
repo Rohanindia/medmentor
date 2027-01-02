@@ -37,21 +37,50 @@ folders or protect the local project directory from cloud synchronization.
 
 ### Start the web app
 
+Startup can migrate an older SQLite database. For a test run, set
+`MEDMENTOR_DB_PATH` to a fresh disposable database path before starting.
+
 ```powershell
 .\venv\Scripts\python.exe -B .\bridge.py
 ```
 
 Open http://127.0.0.1:8000/ for students or http://127.0.0.1:8000/app/admin.html
 for the administrator. Verify a fresh login and logout. Use one local server
-process. A restart ends administrator sessions. Student sessions use SQLite
-and expire after 24 hours. The default database is medmentor.db in the project
-root. MEDMENTOR_DB_PATH can select a separate database before startup.
+process. Administrator sessions expire after 12 hours or on restart. Student
+sessions use SQLite and expire after 24 hours. The default database is
+`medmentor.db` in the project root.
 
-The browser sends same-origin bearer tokens stored in sessionStorage. Scripts
-running on that origin can read them. Do not expose this local development setup
-publicly. College email screening checks the mailbox syntax and academic domain.
-It does not verify mailbox ownership. Account deactivation revokes the student's
-current sessions.
+### Browser and API sessions
+
+Students and administrators have separate host-only, HttpOnly, SameSite=Lax
+cookies. HTTPS adds Secure and the `__Host-` prefix. Plain HTTP browser sessions
+are limited to localhost, 127.0.0.1 and [::1]. Use one hostname consistently.
+When terminating HTTPS at a proxy, preserve the public host and configure the
+server to trust scheme information only from that proxy. Keep request bodies,
+Authorization, Cookie and Set-Cookie out of proxy and application logs.
+
+Browser writes, including login, registration and logout, require a matching
+Origin and an X-CSRF-Token header. The pages get an initial proof from
+`/auth/csrf` or `/admin/csrf`. Login and verification return the session's
+proof in a response header. Scripts keep this proof in memory. It cannot
+authenticate a request on its own. Old credentials are removed from browser
+storage on page load. Logging out clears other tabs for the same role using
+BroadcastChannel or a temporary storage event. The message contains only a
+logout signal. Tabs hide private content while checking the session on
+return, including after Back or Forward navigation. Active tabs also check
+once a minute for expiry. If logout cannot be confirmed, reconnect and retry.
+
+Non-browser clients that need a JSON bearer token must send
+`X-MedMentor-Client: api` on `POST /auth/register`, `POST /auth/login` or
+`POST /admin/login`. Non-browser clients must also send
+`X-MedMentor-Client: api` when calling `POST /colleges/verify` without a bearer
+token. Use `Authorization: Bearer <token>` on protected requests, including
+logout. Keep this flow separate from cookies, browser headers and CSRF proofs.
+There is no cross-origin browser access.
+
+Do not expose this local development setup publicly. College email screening
+checks the mailbox syntax and academic domain. It does not verify mailbox
+ownership. Account deactivation revokes the student's current sessions.
 
 Terms acceptance is tied to the signed-in student's permanent account ID.
 On the next startup, an older database gains a nullable student ID column and
@@ -71,18 +100,20 @@ No administrator setup or provider keys are required.
 The runner downloads public wheels as needed, checks their hashes in a fresh
 environment, runs `pip check` and verifies that all direct requirements are
 satisfied. It leaves the existing venv alone. The tests use a temporary project,
-synthetic accounts, temporary SQLite databases and mocked services. Expect 68
-Python tests covering security, packaging, dependencies, language handling,
-clinical tools, MCP and web routes. The Node.js regression runs as a separate
-check with a simulated DOM and HTTP responses. It does not launch a browser.
+synthetic accounts, temporary SQLite databases and mocked services. Expect 78
+Python tests covering browser sessions, security, packaging, dependencies,
+language handling, clinical tools, MCP and web routes. Node.js runs 12 separate
+checks with simulated tabs, DOM events and HTTP responses, including logout,
+expiry, page restoration and late responses. It does not launch a browser.
 
 ### Read the coverage reports
 
 Both verification commands measure Python lines and branches with coverage.py.
 After the Python and Node.js checks pass, open `htmlcov/index.html` to inspect
-missed statements and branches by module. The terminal and HTML totals combine
-statements and branches. `coverage.xml` contains separate line and branch counts
-with repository-relative filenames. Both reports are ignored by Git.
+missed statements and branches by module. The runner requires at least 95%
+combined statement and branch coverage. `coverage.xml` contains separate line
+and branch counts with repository-relative filenames. Both reports are ignored
+by Git.
 
 Coverage includes the nine Python application modules staged by `tools/day2.py`.
 Tests, tooling, the WhatsApp bot and frontend JavaScript are outside this metric.
@@ -113,7 +144,7 @@ Ubuntu for pull requests to main, pushes to main and manual runs.
 ### Run the security suite offline
 
 ```powershell
-.\venv\Scripts\python.exe -B -m unittest -v test_security
+.\venv\Scripts\python.exe -B -m unittest -v test_security test_sessions
 ```
 
 The tests use temporary configuration, synthetic accounts and simulated services.

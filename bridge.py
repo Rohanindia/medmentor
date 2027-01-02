@@ -2,10 +2,11 @@ from contextlib import asynccontextmanager
 import base64
 import io
 import logging
+import secrets
 import wave
 
 import httpx
-from fastapi import Depends, FastAPI, Header, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -20,7 +21,7 @@ from admin import (admin_login, get_all_students, toggle_student_active, delete_
                    get_admin_stats, get_drug_checks)
 from clinical import DRUG_UNAVAILABLE, interaction_request, run_tool
 from colleges import validate_college_email, get_college_stats
-from security import ROOT, Settings, decode_token
+from security import LIFETIMES, ROOT, Settings, csrf_proof, decode_token
 from voice import detect_language, get_medical_response_in_language, SUPPORTED_LANGUAGES
 
 
@@ -30,7 +31,7 @@ async def lifespan(app):
     init_db(settings.db)
     app.state.settings = settings
     # Request URLs can contain personal data, including sandbox identifiers.
-    for name in ("uvicorn.access", "httpx", "httpcore", "groq"):
+    for name in ("uvicorn.access", "uvicorn.asgi", "httpx", "httpcore", "groq"):
         logging.getLogger(name).setLevel(logging.WARNING)
     client = Groq(api_key=settings.groq_key) if settings.groq_key else None
     app.state.groq = client
@@ -44,17 +45,86 @@ async def lifespan(app):
 app = FastAPI(title="MedMentor Bridge", lifespan=lifespan)
 
 
+def config(request: Request) -> Settings:
+    return request.app.state.settings
+
+
+def _cookie_name(request, role):
+    prefix = "__Host-" if request.url.scheme == "https" else ""
+    return f"{prefix}mm_{role}"
+
+
+def _cookie(request, response, name, value, seconds):
+    response.set_cookie(name, value, max_age=seconds, expires=seconds, path="/",
+                        secure=request.url.scheme == "https", httponly=True, samesite="lax")
+
+
+def _csrf(request, role, response=None):
+    name = _cookie_name(request, role)
+    session = request.cookies.get(name)
+    nonce = request.cookies.get(name + "_csrf")
+    if response is not None and not session and not nonce:
+        nonce = secrets.token_urlsafe(32)
+        _cookie(request, response, name + "_csrf", nonce, 1800)
+    return csrf_proof(config(request), role, session, nonce)
+
+
+def _request_denial(request):
+    headers = request.headers
+    origins = headers.getlist("origin")
+    if origins and origins != [f"{request.url.scheme}://{request.url.netloc}"]:
+        return "Cross-origin access denied."
+    if headers.get("sec-fetch-site") in ("cross-site", "same-site") and not (
+            request.method == "GET" and headers.get("sec-fetch-mode") == "navigate"):
+        return "Cross-origin access denied."
+
+    # Only an explicit, cookie-free API client may receive a token in JSON.
+    # An existing bearer client can still use protected routes without this flag.
+    request.state.api = headers.get("x-medmentor-client") == "api"
+    if request.state.api or "authorization" in headers:
+        if (origins or "cookie" in headers or "referer" in headers or "x-csrf-token" in headers
+                or any(h.startswith("sec-fetch-") for h in headers)
+                or headers.get("user-agent", "").startswith("Mozilla/")):
+            return "Browser requests must use cookies."
+        if request.url.path in ("/auth/csrf", "/admin/csrf"):
+            return "Use a browser session."
+        if not request.state.api and request.url.path in ("/auth/login", "/auth/register", "/admin/login"):
+            return "Explicit API login required."
+        return None
+
+    unsafe = request.method not in ("GET", "HEAD", "OPTIONS")
+    if (request.url.scheme != "https" and request.url.hostname not in ("localhost", "127.0.0.1", "::1")
+            and (unsafe or "cookie" in headers or request.url.path in ("/auth/csrf", "/admin/csrf"))):
+        return "Browser sessions require HTTPS or localhost."
+    if unsafe:
+        role = "admin" if request.url.path.startswith("/admin/") else "student"
+        expected = _csrf(request, role)
+        supplied = headers.getlist("x-csrf-token")
+        if (not origins or not expected or len(supplied) != 1
+                or not secrets.compare_digest(supplied[0].encode(), expected.encode())):
+            return "Invalid CSRF token."
+    return None
+
+
 @app.middleware("http")
 async def same_origin(request: Request, call_next):
-    origin = request.headers.get("origin")
-    if origin and origin != f"{request.url.scheme}://{request.url.netloc}":
-        return JSONResponse({"detail": "Cross-origin access denied."}, status_code=403)
-    try:
-        response = await call_next(request)
-    except Exception:
-        return JSONResponse({"detail": "Service unavailable."}, status_code=503)
+    denial = _request_denial(request)
+    if denial:
+        response = JSONResponse({"detail": denial}, status_code=403)
+    else:
+        try:
+            response = await call_next(request)
+        except Exception:
+            response = JSONResponse({"detail": "Service unavailable."}, status_code=503)
+        if response.status_code == 401 and "cookie" in request.headers:
+            # Discard an expired or revoked session without disturbing the other role.
+            role = "admin" if request.url.path.startswith("/admin/") else "student"
+            name = _cookie_name(request, role)
+            if name in request.cookies:
+                _cookie(request, response, name, "", 0)
     response.headers["Cache-Control"] = "no-store"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
     return response
 
 
@@ -63,29 +133,49 @@ async def invalid_request(request, exc):
     return JSONResponse({"detail": "Invalid request."}, status_code=422)
 
 
-def config(request: Request) -> Settings:
-    return request.app.state.settings
+@app.get("/auth/csrf")
+def student_csrf(request: Request, response: Response):
+    return {"csrf_token": _csrf(request, "student", response)}
 
 
-def _claims(authorization, settings, role):
-    parts = (authorization or "").split()
+@app.get("/admin/csrf")
+def admin_csrf(request: Request, response: Response):
+    return {"csrf_token": _csrf(request, "admin", response)}
+
+
+def _signed_in(request, response, role, result):
+    if request.state.api:
+        return result
+    if result["success"]:
+        name = _cookie_name(request, role)
+        token = result["token"]
+        _cookie(request, response, name, token, LIFETIMES[role])
+        _cookie(request, response, name + "_csrf", "", 0)
+        response.headers["X-CSRF-Token"] = csrf_proof(config(request), role, token, None)
+    return {k: result[k] for k in ("success", "message", "student", "username") if k in result}
+
+
+def _claims(request, role):
+    token = request.cookies.get(_cookie_name(request, role))
+    parts = request.headers.get("authorization", "").split()
     if len(parts) == 2 and parts[0].lower() == "bearer":
-        claims = decode_token(settings, parts[1], role)
-        if claims:
-            return claims
+        token = parts[1]
+    claims = decode_token(config(request), token, role) if token else None
+    if claims:
+        return claims
     raise HTTPException(401, "Sign in required.")
 
 
-def require_student(authorization: str | None = Header(None), settings=Depends(config)):
-    claims = _claims(authorization, settings, "student")
-    student = active_student(settings.db, claims)
+def require_student(request: Request):
+    claims = _claims(request, "student")
+    student = active_student(config(request).db, claims)
     if not student:
         raise HTTPException(401, "Sign in required.")
     return student
 
 
-def require_admin(authorization: str | None = Header(None), settings=Depends(config)):
-    return _claims(authorization, settings, "admin")
+def require_admin(request: Request):
+    return _claims(request, "admin")
 
 
 # ── Models ─────────────────────────────────────────────────────────────────
@@ -135,25 +225,33 @@ class LogoutRequest(BaseModel):
 
 
 @app.post("/auth/register")
-def register(req: RegisterRequest, settings=Depends(config)):
-    return register_student(settings, req.full_name, req.email, req.password, req.college, req.course)
+def register(req: RegisterRequest, request: Request, response: Response, settings=Depends(config)):
+    result = register_student(settings, req.full_name, req.email, req.password, req.college, req.course)
+    return _signed_in(request, response, "student", result)
 
 
 @app.post("/auth/login")
-def login(req: LoginRequest, settings=Depends(config)):
-    return login_student(settings, req.email, req.password)
+def login(req: LoginRequest, request: Request, response: Response, settings=Depends(config)):
+    return _signed_in(request, response, "student", login_student(settings, req.email, req.password))
 
 
 @app.get("/auth/verify")
-def verify(student=Depends(require_student)):
+def verify(request: Request, response: Response, student=Depends(require_student)):
+    if "authorization" not in request.headers:
+        student.pop("session_id")
+        response.headers["X-CSRF-Token"] = _csrf(request, "student")
     return {"valid": True, "student": student}
 
 
 @app.post("/auth/logout")
-def logout(req: LogoutRequest | None = None, student=Depends(require_student), settings=Depends(config)):
+def logout(request: Request, response: Response, req: LogoutRequest | None = None,
+           student=Depends(require_student), settings=Depends(config)):
     if req and req.session_id is not None and req.session_id != student["session_id"]:
         raise HTTPException(403, "Session mismatch.")
-    return logout_student(settings.db, student)
+    result = logout_student(settings.db, student)
+    if "authorization" not in request.headers:
+        _cookie(request, response, _cookie_name(request, "student"), "", 0)
+    return result
 
 
 class CollegeRequest(BaseModel):
@@ -383,18 +481,22 @@ async def call_tool(req: ToolRequest, student=Depends(require_student)):
 
 
 @app.post("/admin/login")
-def admin_login_route(req: AdminLoginRequest, settings=Depends(config)):
-    return admin_login(settings, req.username, req.password)
+def admin_login_route(req: AdminLoginRequest, request: Request, response: Response, settings=Depends(config)):
+    return _signed_in(request, response, "admin", admin_login(settings, req.username, req.password))
 
 
 @app.get("/admin/verify")
-def admin_verify(admin=Depends(require_admin)):
+def admin_verify(request: Request, response: Response, admin=Depends(require_admin)):
+    if "authorization" not in request.headers:
+        response.headers["X-CSRF-Token"] = _csrf(request, "admin")
     return {"valid": True, "admin": {"username": admin["sub"], "role": "admin"}}
 
 
 @app.post("/admin/logout")
-def admin_logout(admin=Depends(require_admin), settings=Depends(config)):
+def admin_logout(request: Request, response: Response, admin=Depends(require_admin), settings=Depends(config)):
     settings.admins.pop(admin["sid"], None)
+    if "authorization" not in request.headers:
+        _cookie(request, response, _cookie_name(request, "admin"), "", 0)
     return {"success": True}
 
 

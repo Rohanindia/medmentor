@@ -27,6 +27,8 @@ def synthetic_wav(frames=b"\x00\x00" * 32):
 
 class WebFixture(unittest.TestCase):
     providers = False
+    client_headers = {"X-MedMentor-Client": "api"}
+    base_url = "http://testserver"
 
     @classmethod
     def setUpClass(cls):
@@ -56,7 +58,8 @@ class WebFixture(unittest.TestCase):
         )
         self.enterContext(patch.object(Settings, "load", return_value=self.settings))
         self.groq = self.enterContext(patch.object(bridge, "Groq"))
-        self.client = self.enterContext(TestClient(bridge.app))
+        self.client = self.enterContext(TestClient(bridge.app, base_url=self.base_url,
+                                                   headers=self.client_headers))
         self.registration = {
             "email": "student@synthetic.edu", "full_name": "Synthetic Student",
             "college": "Unverified user input", "course": "MBBS", "password": secrets.token_urlsafe(20),

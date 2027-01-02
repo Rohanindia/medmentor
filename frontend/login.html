@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="visibility:hidden">
 
 <head>
     <meta charset="UTF-8" />
@@ -904,8 +904,8 @@
 
         async function loadColleges() {
           try {
-            const res  = await fetch('/colleges/list');
-            const data = await res.json();
+            const res  = await sessionFetch('/colleges/list');
+            const data = res.data;
             collegeList = data.colleges || [];
           } catch(e) {
           }
@@ -995,11 +995,12 @@
             }
 
             try {
-                const res = await fetch('/colleges/verify', {
+                const res = await sessionFetch('/colleges/verify', {
                     method: 'POST', headers: {'Content-Type': 'application/json'},
                     body: JSON.stringify({email})
                 });
-                const data = await res.json();
+                if (!res.ok) throw new Error('Verification unavailable.');
+                const data = res.data;
 
                 if (data.valid) {
                     hint.className = 'email-hint valid';
@@ -1011,6 +1012,7 @@
                     input.className = 'input error';
                 }
             } catch (e) {
+                if (sessionEnded()) return;
                 hint.className = 'email-hint';
                 hint.textContent = 'Could not verify the address. Please retry.';
                 input.className = 'input';
@@ -1024,17 +1026,19 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner"></span>Logging in...';
             try {
-                const res = await fetch('/auth/login', {
+                const res = await sessionFetch('/auth/login', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ email, password })
                 });
-                const data = await res.json();
+                const data = res.data;
                 if (data.success) {
-                    rememberLogin(data);
+                    sessionStorage.removeItem('mm_terms_accepted');
+                    document.getElementById('loginPassword').value = '';
                     showAlert(data.message, 'success');
-                    setTimeout(() => { window.location.href = '/app'; }, 1000);
-                } else { showAlert(data.message, 'error'); }
+                    sessionTimeout(() => { window.location.replace('/app/'); }, 1000);
+                } else { showAlert(data.message || 'Please refresh and try again.', 'error'); }
             } catch (err) {
+                if (sessionEnded()) return;
                 showAlert('Cannot connect to server. Make sure bridge.py is running!', 'error');
             }
             btn.disabled = false;
@@ -1056,7 +1060,7 @@
             body.scrollTop = 0;
             document.getElementById('tcModal').classList.add('show');
             // Check if content is short enough to not need scrolling
-            setTimeout(() => checkTcFullyScrolled(), 100);
+            sessionTimeout(checkTcFullyScrolled, 100);
         }
 
         function checkTcFullyScrolled() {
@@ -1092,17 +1096,13 @@
                 sessionStorage.setItem('mm_terms_accepted', 'true');
                 if (pendingRedirect) window.location.href = pendingRedirect;
             } catch {
+                if (sessionEnded()) return;
                 alert('Could not record acceptance. Please sign in again or retry.');
-                if (!sessionStorage.getItem('mm_token')) window.location.reload();
+                window.location.reload();
             }
         }
 
-        async function declineTerms() {
-            await endSession();
-            document.getElementById('tcModal').classList.remove('show');
-            pendingRedirect = null;
-            showAlert('You must accept the Terms & Conditions to use MedMentor.', 'error');
-        }
+        function declineTerms() { return logoutSession(); }
 
         async function handleRegister(e) {
             e.preventDefault(); hideAlert();
@@ -1120,29 +1120,29 @@
             btn.disabled = true;
             btn.innerHTML = '<span class="spinner"></span>Creating account...';
             try {
-                const res = await fetch('/auth/register', {
+                const res = await sessionFetch('/auth/register', {
                     method: 'POST', headers: { 'Content-Type': 'application/json' },
                     body: JSON.stringify({ full_name, email, password, college, course })
                 });
-                const data = await res.json();
+                const data = res.data;
                 if (data.success) {
-                    rememberLogin(data);
+                    sessionStorage.removeItem('mm_terms_accepted');
+                    document.getElementById('regPassword').value = '';
                     showAlert(data.message, 'success');
                     // Show T&C modal before redirecting
-                    setTimeout(() => showTermsModal('/app'), 600);
-                } else { showAlert(data.message, 'error'); }
+                    sessionTimeout(() => showTermsModal('/app/'), 600);
+                } else { showAlert(data.message || 'Please refresh and try again.', 'error'); }
             } catch (err) {
+                if (sessionEnded()) return;
                 showAlert('Cannot connect to server. Make sure bridge.py is running!', 'error');
             }
             btn.disabled = false;
             btn.innerHTML = 'Create My Account';
         }
-        if (sessionStorage.getItem('mm_token')) {
-            studentFetch('/auth/verify').then(r => r.json()).then(data => {
-                if (data.valid) window.location.replace('/app/');
-                else clearStudent();
-            }).catch(clearStudent);
-        }
+        watchSession(() => window.location.replace('/app/'), () => {
+            pendingRedirect = null;
+            tcScrolled = false;
+        });
 
         document.getElementById('adminDot').addEventListener('click', function(e) {
             e.stopPropagation();

@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" style="visibility:hidden">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -1155,8 +1155,6 @@
   /* ═══════════════════════════════════════════════════════════════
      CONFIGURATION
   ═══════════════════════════════════════════════════════════════ */
-  const API_BASE   = '';
-  const TOKEN_KEY  = 'mm_admin_token';
   let allStudents  = [];
   let allSessions  = [];
   let pendingDeleteId = null;
@@ -1165,14 +1163,15 @@
   /* ═══════════════════════════════════════════════════════════════
      HELPERS
   ═══════════════════════════════════════════════════════════════ */
-  const token  = () => sessionStorage.getItem(TOKEN_KEY);
-  const hdr    = () => ({ 'Content-Type':'application/json', 'Authorization':'Bearer '+token() });
-
   async function apiFetch(path, opts={}) {
-    const res  = await fetch(API_BASE + path, { headers: hdr(), ...opts });
-    const data = await res.json();
-    if (res.status === 401 || res.status === 403) { logout(); return null; }
-    return data;
+    try {
+      const res = await sessionFetch(path, opts);
+      if (res.status === 401 || res.status === 403) finishSession(res.status === 401);
+      return res.ok && !sessionEnded() ? res.data : null;
+    } catch {
+      if (!sessionEnded()) showToast('Could not complete request. Please retry.', 'error');
+      return null;
+    }
   }
 
   function showToast(msg, type='info') {
@@ -1212,14 +1211,15 @@
     errEl.classList.remove('show');
 
     try {
-      const res = await fetch(API_BASE+'/admin/login', {
+      const res = await sessionFetch('/admin/login', {
         method : 'POST',
         headers: {'Content-Type':'application/json'},
         body   : JSON.stringify({username:user, password:pass})
       });
-      const data = await res.json();
+      const data = res.data;
       if (data.success) {
-        sessionStorage.setItem(TOKEN_KEY, data.token);
+        document.getElementById('login-username').value = '';
+        document.getElementById('login-password').value = '';
         enterDashboard();
       } else {
         errEl.textContent = data.message || 'Invalid credentials';
@@ -1228,6 +1228,7 @@
         btn.disabled  = false;
       }
     } catch (err) {
+      if (sessionEnded()) return;
       errEl.textContent = '⚠️ Cannot connect to server. Is the backend running?';
       errEl.classList.add('show');
       btn.innerHTML = '<i class="fa-solid fa-shield-halved"></i> Sign In to Dashboard';
@@ -1235,15 +1236,15 @@
     }
   }
 
-  function logout() {
-    if (token()) {
-      fetch('/admin/logout', {method: 'POST', headers: hdr(), mode: 'same-origin'}).catch(() => {});
-    }
-    sessionStorage.removeItem(TOKEN_KEY);
+  function clearDashboard() {
     clearInterval(refreshTimer);
-    document.getElementById('dashboard-screen').classList.remove('show');
-    document.getElementById('login-screen').style.display = 'flex';
+    refreshTimer = null;
+    allStudents.length = 0;
+    allSessions.length = 0;
+    pendingDeleteId = null;
   }
+
+  function logout() { return logoutSession(); }
 
   function confirmLogout() {
     pendingDeleteId = '__logout__';
@@ -1263,20 +1264,11 @@
     dash.classList.add('show');
     await loadAll();
     /* auto-refresh every 30s */
-    refreshTimer = setInterval(loadAll, 30000);
-  }
-
-  async function checkSession() {
-    const t = token();
-    if (!t) { return; } /* stay on login */
-    const data = await fetch(API_BASE+'/admin/verify', {
-      headers: {'Authorization':'Bearer '+t}
-    }).then(r => r.json()).catch(() => ({valid:false}));
-    if (data.valid) { enterDashboard(); }
-    else { sessionStorage.removeItem(TOKEN_KEY); }
+    if (!sessionEnded()) refreshTimer = setInterval(loadAll, 30000);
   }
 
   async function loadAll() {
+    if (sessionEnded() || document.hidden) return;
     await Promise.all([loadStats(), loadStudents(), loadSessions()]);
   }
 
@@ -1307,6 +1299,7 @@
     const step = Math.ceil(end / (dur / 16));
     let cur = 0;
     const tick = () => {
+      if (sessionEnded()) return;
       cur = Math.min(cur + step, end);
       el.textContent = cur;
       if (cur < end) requestAnimationFrame(tick);
@@ -1586,6 +1579,7 @@
     const btn = document.getElementById('refresh-btn');
     btn.classList.add('spinning');
     await loadAll();
+    if (sessionEnded()) return;
     btn.classList.remove('spinning');
     showToast('Data refreshed', 'success');
   }
@@ -1618,7 +1612,7 @@
   /* ═══════════════════════════════════════════════════════════════
      BOOT
   ═══════════════════════════════════════════════════════════════ */
-  checkSession();
+  watchSession(() => enterDashboard(), clearDashboard);
 </script>
 </body>
 </html>

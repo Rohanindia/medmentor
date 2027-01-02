@@ -1,6 +1,7 @@
 """Private runtime settings and role-specific access tokens. No import-time I/O."""
 from dataclasses import dataclass, field
 from pathlib import Path
+import hmac
 import os
 import re
 import time
@@ -49,6 +50,16 @@ class Settings:
             raise RuntimeError("Missing or unsafe local authentication settings. Run setup_admin.py.")
         return cls(Path(value("MEDMENTOR_DB_PATH") or ROOT / "medmentor.db").resolve(),
                    student, admin, name, hashed, value("GROQ_API_KEY"), value("SARVAM_API_KEY"))
+
+
+def csrf_proof(settings, role, session, nonce):
+    """Bind a form to the current role and session, or to an anonymous browser."""
+    if not session and not nonce:
+        return None
+    key = settings.student_key if role == "student" else settings.admin_key
+    binding = "session:" + session if session else "anonymous:" + nonce
+    message = f"medmentor-csrf-v1:{role}:{binding}".encode()
+    return hmac.digest(key.encode(), message, "sha256").hex()
 
 
 def issue_token(settings, role, subject, session_id):
